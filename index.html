@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>AI 方塊世界 — Minecraft × OpenClaw</title>
+  <title>AI 方塊世界 — 可建造、可拆除、可替換</title>
   <style>
     * { box-sizing: border-box; }
     html, body {
@@ -17,7 +17,7 @@
     }
     .hud {
       position: fixed; z-index: 10;
-      background: rgba(18, 22, 32, 0.78);
+      background: rgba(18, 22, 32, 0.8);
       border: 1px solid rgba(255,255,255,0.2);
       border-radius: 11px; padding: 9px 13px;
       backdrop-filter: blur(6px);
@@ -39,12 +39,12 @@
     #cross::after { top: 6px; left: 0; height: 2px; width: 14px; }
     #bottom {
       position: fixed; bottom: 12px; left: 50%; transform: translateX(-50%);
-      z-index: 10; width: min(820px, calc(100% - 20px));
+      z-index: 10; width: min(840px, calc(100% - 20px));
       display: flex; flex-direction: column; gap: 7px;
     }
     .hotbar {
       display: flex; gap: 5px; justify-content: center; flex-wrap: wrap;
-      background: rgba(18,22,32,0.78); border: 1px solid rgba(255,255,255,0.2);
+      background: rgba(18,22,32,0.8); border: 1px solid rgba(255,255,255,0.2);
       border-radius: 10px; padding: 6px;
     }
     .swatch {
@@ -58,7 +58,7 @@
     }
     .modeBtn.on { background: #ffd166; color: #121620; border-color: #ffd166; }
     .bar {
-      display: flex; gap: 7px; background: rgba(18,22,32,0.82);
+      display: flex; gap: 7px; background: rgba(18,22,32,0.84);
       border: 1px solid rgba(255,255,255,0.22); border-radius: 11px; padding: 7px;
     }
     .bar input {
@@ -105,8 +105,8 @@
       <button class="modeBtn" id="modePlace">🧱 放方塊</button>
     </div>
     <div class="bar">
-      <input id="aiInput" placeholder="叫 AI 用方塊拼任何東西（例：有門窗的紅磚小屋、巨大黃金劍、可愛史萊姆）" maxlength="100" />
-      <button id="buildBtn">✨ AI 建造</button>
+      <input id="aiInput" placeholder="加/刪/改都能講（例：在水池搭木橋、把水抽乾、把紅磚換成黃金、拆掉木屋）" maxlength="120" />
+      <button id="buildBtn">✨ AI 執行</button>
       <button id="undoBtn" class="undo">復原 AI</button>
     </div>
   </div>
@@ -205,6 +205,11 @@
       return Boolean(cfg && cfg.passable);
     }
 
+    function isAir(type) {
+      const t = String(type || '').toLowerCase().trim();
+      return !t || t === 'air' || t === 'none' || t === 'empty' || t === 'delete';
+    }
+
     // ===== Three.js 場景 =====
     const renderer = new THREE.WebGLRenderer({ canvas: $('scene'), antialias: true });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -221,7 +226,6 @@
     scene.add(sun);
     scene.add(sun.target);
 
-    // 雲朵
     const cloudMat = new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.82 });
     for (let i = 0; i < 16; i++) {
       const cl = new THREE.Mesh(new THREE.BoxGeometry(6 + (i % 4) * 3, 1.4, 4 + (i % 3) * 2), cloudMat);
@@ -229,7 +233,7 @@
       scene.add(cl);
     }
 
-    // 廣大草地基底（96x96 像素草地）
+    // 96x96 像素草地基底
     const groundTex = makePixelTex(PALETTE.grass, 7);
     groundTex.wrapS = groundTex.wrapT = THREE.RepeatWrapping;
     groundTex.repeat.set(96, 96);
@@ -242,26 +246,32 @@
     groundMesh.userData.isGround = true;
     scene.add(groundMesh);
 
-    // ===== 方塊系統 =====
+    // ===== 方塊系統（支援加、刪、替換、復原） =====
     const cubeGeo = new THREE.BoxGeometry(1, 1, 1);
     const worldGroup = new THREE.Group();
     scene.add(worldGroup);
     const blocks = new Map();
     const bkey = (x, y, z) => `${x},${y},${z}`;
     const undoStack = [];
+    const SCAN_R = 8;
 
-    function setBlock(x, y, z, type, record = null) {
+    // 回傳：{ added, removed } 供統計
+    function setBlock(x, y, z, type, record = null, stats = null) {
       x = Math.round(x); y = Math.round(y); z = Math.round(z);
       if (y < 0 || y > 48 || Math.abs(x) > 47 || Math.abs(z) > 47) return;
       const k = bkey(x, y, z);
       const old = blocks.get(k);
       if (record && !record.has(k)) record.set(k, old ? old.type : null);
 
-      const t = type ? String(type).toLowerCase().trim() : null;
-      if (!t || t === 'air' || t === 'none') {
-        if (old) { worldGroup.remove(old.mesh); blocks.delete(k); }
+      if (isAir(type)) {
+        if (old) {
+          worldGroup.remove(old.mesh);
+          blocks.delete(k);
+          if (stats) stats.removed++;
+        }
         return;
       }
+      const t = String(type).toLowerCase().trim();
       if (old && old.type === t) return;
       if (old) worldGroup.remove(old.mesh);
       const mesh = new THREE.Mesh(cubeGeo, getMat(t));
@@ -269,35 +279,79 @@
       mesh.userData = { bx: x, by: y, bz: z };
       worldGroup.add(mesh);
       blocks.set(k, { x, y, z, type: t, mesh });
+      if (stats) stats.added++;
     }
 
     function updateStat() { $('stat').textContent = `方塊數：${blocks.size}`; }
 
-    function applyOp(op, ox, oy, oz, rec, budget) {
+    function applyOp(op, ox, oy, oz, rec, budget, stats) {
       const kind = String(op.op || 'box').toLowerCase();
-      const t = String(op.t || op.type || 'stone').toLowerCase();
+      const rawT = op.t !== undefined ? op.t : op.type;
       const n = (v) => Math.round(Number(v) || 0);
       const put = (x, y, z, type) => {
         if (budget.left <= 0) return;
-        setBlock(ox + x, oy + y, oz + z, type, rec);
+        setBlock(ox + x, oy + y, oz + z, type, rec, stats);
         budget.left--;
       };
 
       if (kind === 'set') {
-        put(n(op.x), n(op.y), n(op.z), t);
-      } else if (kind === 'box' || kind === 'hollow' || kind === 'clear') {
-        const x1 = Math.min(n(op.x1), n(op.x2)), x2 = Math.max(n(op.x1), n(op.x2));
-        const y1 = Math.min(n(op.y1), n(op.y2)), y2 = Math.max(n(op.y1), n(op.y2));
-        const z1 = Math.min(n(op.z1), n(op.z2)), z2 = Math.max(n(op.z1), n(op.z2));
+        put(n(op.x), n(op.y), n(op.z), rawT);
+      } else if (kind === 'clear_mat' || kind === 'remove_mat') {
+        const target = String(rawT || '').toLowerCase().trim();
+        if (!target) return;
+        const toDel = [];
+        blocks.forEach((b) => {
+          if (b.type === target && Math.abs(b.x - ox) <= SCAN_R && Math.abs(b.z - oz) <= SCAN_R) {
+            toDel.push([b.x, b.y, b.z]);
+          }
+        });
+        for (const [x, y, z] of toDel) {
+          if (budget.left <= 0) break;
+          setBlock(x, y, z, null, rec, stats);
+          budget.left--;
+        }
+      } else if (kind === 'replace') {
+        const fromT = String(op.from || '').toLowerCase().trim();
+        const toT = op.to !== undefined ? op.to : rawT;
+        const hasBox = op.x1 !== undefined && op.x2 !== undefined;
+        const x1 = hasBox ? Math.min(n(op.x1), n(op.x2)) : -SCAN_R;
+        const x2 = hasBox ? Math.max(n(op.x1), n(op.x2)) : SCAN_R;
+        const y1 = (op.y1 !== undefined && op.y2 !== undefined) ? Math.min(n(op.y1), n(op.y2)) : -2;
+        const y2 = (op.y1 !== undefined && op.y2 !== undefined) ? Math.max(n(op.y1), n(op.y2)) : 16;
+        const z1 = hasBox ? Math.min(n(op.z1), n(op.z2)) : -SCAN_R;
+        const z2 = hasBox ? Math.max(n(op.z1), n(op.z2)) : SCAN_R;
         for (let x = x1; x <= x2; x++) {
           for (let y = y1; y <= y2; y++) {
             for (let z = z1; z <= z2; z++) {
-              if (kind === 'clear') put(x, y, z, null);
-              else if (kind === 'hollow') {
-                if (x === x1 || x === x2 || y === y1 || y === y2 || z === z1 || z === z2) put(x, y, z, t);
+              const cur = blocks.get(bkey(ox + x, oy + y, oz + z));
+              if (cur && (!fromT || fromT === 'all' || cur.type === fromT)) {
+                put(x, y, z, toT);
+              }
+            }
+          }
+        }
+      } else if (kind === 'box' || kind === 'hollow' || kind === 'clear' || kind === 'delete' || kind === 'remove') {
+        const x1 = Math.min(n(op.x1), n(op.x2)), x2 = Math.max(n(op.x1), n(op.x2));
+        const y1 = Math.min(n(op.y1), n(op.y2)), y2 = Math.max(n(op.y1), n(op.y2));
+        const z1 = Math.min(n(op.z1), n(op.z2)), z2 = Math.max(n(op.z1), n(op.z2));
+        const isDel = (kind === 'clear' || kind === 'delete' || kind === 'remove');
+        const filterMat = isDel && rawT && !isAir(rawT) && String(rawT).toLowerCase() !== 'all'
+          ? String(rawT).toLowerCase().trim()
+          : null;
+        for (let x = x1; x <= x2; x++) {
+          for (let y = y1; y <= y2; y++) {
+            for (let z = z1; z <= z2; z++) {
+              if (isDel) {
+                if (!filterMat) put(x, y, z, null);
+                else {
+                  const cur = blocks.get(bkey(ox + x, oy + y, oz + z));
+                  if (cur && cur.type === filterMat) put(x, y, z, null);
+                }
+              } else if (kind === 'hollow') {
+                if (x === x1 || x === x2 || y === y1 || y === y2 || z === z1 || z === z2) put(x, y, z, rawT);
                 else put(x, y, z, null);
               } else {
-                put(x, y, z, t);
+                put(x, y, z, rawT);
               }
             }
           }
@@ -308,7 +362,7 @@
         for (let x = -r; x <= r; x++) {
           for (let y = -r; y <= r; y++) {
             for (let z = -r; z <= r; z++) {
-              if (x * x + y * y + z * z <= r * r + 0.5) put(cx + x, cy + y, cz + z, t);
+              if (x * x + y * y + z * z <= r * r + 0.5) put(cx + x, cy + y, cz + z, rawT);
             }
           }
         }
@@ -317,17 +371,19 @@
         const x2 = n(op.x2), y2 = n(op.y2), z2 = n(op.z2);
         const steps = Math.max(1, Math.abs(x2 - x1), Math.abs(y2 - y1), Math.abs(z2 - z1));
         for (let i = 0; i <= steps; i++) {
-          put(x1 + ((x2 - x1) * i) / steps, y1 + ((y2 - y1) * i) / steps, z1 + ((z2 - z1) * i) / steps, t);
+          put(x1 + ((x2 - x1) * i) / steps, y1 + ((y2 - y1) * i) / steps, z1 + ((z2 - z1) * i) / steps, rawT);
         }
       }
     }
 
     function applyOpsList(ops, ox, oy, oz, saveUndo = false) {
       const rec = saveUndo ? new Map() : null;
-      const budget = { left: 1600 };
-      for (const op of ops.slice(0, 50)) applyOp(op, ox, oy, oz, rec, budget);
+      const budget = { left: 2000 };
+      const stats = { added: 0, removed: 0 };
+      for (const op of ops.slice(0, 60)) applyOp(op, ox, oy, oz, rec, budget, stats);
       if (saveUndo && rec.size > 0) undoStack.push(rec);
       updateStat();
+      return stats;
     }
 
     function buildStarterWorld() {
@@ -344,7 +400,7 @@
         { op: 'set',    x: -4, y: 1, z: -7, t: 'glow' },
         { op: 'box',    x1: -8, y1: 4, z1: -10, x2: 0, y2: 4, z2: -2, t: 'brick' },
         { op: 'box',    x1: -7, y1: 5, z1: -9, x2: -1, y2: 5, z2: -3, t: 'brick' },
-        // 石階（可一路跳上屋頂）
+        // 石階
         { op: 'set', x: 1, y: 0, z: -4, t: 'stone' },
         { op: 'box', x1: 1, y1: 0, z1: -5, x2: 1, y2: 1, z2: -5, t: 'stone' },
         { op: 'box', x1: 1, y1: 0, z1: -6, x2: 1, y2: 2, z2: -6, t: 'stone' },
@@ -379,7 +435,6 @@
     let velY = 0, grounded = true, coyote = 0, firstPerson = false;
     let yaw = 0, pitch = 0.28, dist = 8.5;
 
-    // 滑鼠指向預覽框
     const hoverBox = new THREE.LineSegments(
       new THREE.EdgesGeometry(new THREE.BoxGeometry(1.02, 1.02, 1.02)),
       new THREE.LineBasicMaterial({ color: '#ffffff' })
@@ -424,7 +479,7 @@
     };
 
     let toastT = null;
-    function toast(msg, ms = 3600) {
+    function toast(msg, ms = 3800) {
       $('toast').textContent = msg;
       $('toast').style.display = 'block';
       if (toastT) clearTimeout(toastT);
@@ -470,8 +525,8 @@
 
     let pressing = false, rotating = false;
     let downX = 0, downY = 0, downTime = 0, lx = 0, ly = 0, holdTimer = null;
-    const TAP_MS = 220;  // 輕按小於 0.22 秒 → 挖 / 放方塊
-    const MOVE_PX = 10;  // 滑動超過 10px → 拖曳轉視角
+    const TAP_MS = 220;
+    const MOVE_PX = 10;
 
     $('scene').addEventListener('pointerdown', (e) => {
       pressing = true;
@@ -557,32 +612,105 @@
       renderer.setSize(window.innerWidth, window.innerHeight);
     });
 
-    // ===== AI 用方塊拼東西（固定同一個 sessionId，不開新對話） =====
+    // ===== 掃描周圍世界（讓 AI 看得懂哪裡有什麼） =====
+    function scanWorldAround(ox, oy, oz) {
+      const matBounds = new Map();
+      const mapRows = [];
+      let total = 0;
+
+      const sym = (t) => {
+        if (!t) return '.';
+        if (t === 'water') return 'W';
+        if (t === 'lava') return 'L';
+        if (t === 'wood' || t === 'log') return 'H';
+        if (t === 'leaves') return 'T';
+        if (t === 'brick' || t === 'stone' || t === 'cobble') return 'B';
+        if (t === 'glass') return 'G';
+        if (t === 'glow' || t === 'gold') return '*';
+        if (t === 'sand') return 'S';
+        return '#';
+      };
+
+      for (let dz = -SCAN_R; dz <= SCAN_R; dz++) {
+        let row = '';
+        for (let dx = -SCAN_R; dx <= SCAN_R; dx++) {
+          let topType = null;
+          for (let dy = -2; dy <= 16; dy++) {
+            const b = blocks.get(bkey(ox + dx, oy + dy, oz + dz));
+            if (!b) continue;
+            total++;
+            topType = b.type;
+            let mb = matBounds.get(b.type);
+            if (!mb) {
+              mb = { x1: dx, x2: dx, y1: dy, y2: dy, z1: dz, z2: dz, count: 0 };
+              matBounds.set(b.type, mb);
+            } else {
+              if (dx < mb.x1) mb.x1 = dx; if (dx > mb.x2) mb.x2 = dx;
+              if (dy < mb.y1) mb.y1 = dy; if (dy > mb.y2) mb.y2 = dy;
+              if (dz < mb.z1) mb.z1 = dz; if (dz > mb.z2) mb.z2 = dz;
+            }
+            mb.count++;
+          }
+          row += sym(topType);
+        }
+        mapRows.push(row);
+      }
+
+      if (total === 0) return `周圍 (-${SCAN_R}~${SCAN_R}) 目前是平坦空地，沒有任何方塊。`;
+
+      const summary = [...matBounds.entries()]
+        .sort((a, b) => b[1].count - a[1].count)
+        .slice(0, 10)
+        .map(([t, m]) => `- ${t} (${m.count}格): x=${m.x1}..${m.x2}, y=${m.y1}..${m.y2}, z=${m.z1}..${m.z2}`)
+        .join('\n');
+
+      return [
+        `周圍 (-${SCAN_R}~${SCAN_R}) 共有 ${total} 個方塊。`,
+        '已存在材質座標區間（相對座標）：',
+        summary,
+        `俯視圖（x=-${SCAN_R}..${SCAN_R} 左→右，z=-${SCAN_R}..${SCAN_R} 上→下；.=空地 W=水 L=岩漿 H=木 T=葉 B=磚石 G=玻璃 *=光/金 S=沙 #=其他）：`,
+        mapRows.join('\n')
+      ].join('\n');
+    }
+
+    // ===== AI 建造 / 刪除 / 替換（固定 sessionId 不洗版） =====
     $('buildBtn').onclick = async () => {
       const wish = $('aiInput').value.trim();
-      if (!wish) { toast('先輸入想叫 AI 拼的東西（例如：有門窗的紅磚小屋）'); return; }
+      if (!wish) { toast('輸入想叫 AI 加方塊、刪方塊或換材質的指令！'); return; }
       $('aiInput').value = '';
       $('buildBtn').disabled = true;
-      toast(`⏳ AI 正在用方塊設計「${wish}」...`, 0);
+      toast(`⏳ AI 正在觀察周圍並執行「${wish}」...`, 0);
 
       const fx = -Math.sin(yaw), fz = -Math.cos(yaw);
-      const ox = Math.round(player.position.x + fx * 8);
-      const oz = Math.round(player.position.z + fz * 8);
+      const ox = Math.round(player.position.x + fx * 6);
+      const oz = Math.round(player.position.z + fz * 6);
       const oy = Math.max(0, Math.floor(player.position.y));
+      const relPx = Math.round(player.position.x - ox);
+      const relPy = Math.round(player.position.y - oy);
+      const relPz = Math.round(player.position.z - oz);
+      const worldView = scanWorldAround(ox, oy, oz);
 
       const prompt = [
-        '你是 Minecraft 方塊建築師，只能輸出「一個合法 JSON 物件」，勿加 Markdown 或解釋。',
-        '可用方塊材質 t：grass,dirt,stone,cobble,wood,log,leaves,brick,glass,sand,snow,water,gold,iron,glow,lava,ice,red,orange,yellow,green,blue,purple,pink,white,black,obsidian',
-        '可用建造指令 op（座標為相對座標，y=0 是地板，範圍建議 x,z 在 -6~6、y 在 0~10）：',
-        '  {"op":"box","x1":-2,"y1":0,"z1":-2,"x2":2,"y2":2,"z2":2,"t":"brick"}',
-        '  {"op":"hollow","x1":-3,"y1":0,"z1":-3,"x2":3,"y2":3,"z2":3,"t":"wood"}',
-        '  {"op":"clear","x1":0,"y1":1,"z1":3,"x2":0,"y2":2,"z2":3}',
-        '  {"op":"sphere","x":0,"y":4,"z":0,"r":2,"t":"leaves"}',
-        '  {"op":"line","x1":0,"y1":0,"z1":0,"x2":0,"y2":5,"z2":0,"t":"gold"}',
-        '  {"op":"set","x":0,"y":2,"z":0,"t":"glow"}',
-        '請回傳格式：{"name":"作品名稱","ops":[...最多 24 個指令...]}',
-        '若是房子/建築請使用 hollow + clear 挖出至少寬2高2的門並加 glass 窗和 glow 燈。',
-        `玩家想拼：「${wish}」`
+        '你是 Minecraft 方塊建築與拆除師，只能輸出「一個合法 JSON 物件」，勿加 Markdown 或解釋。',
+        '可用材質 t：grass,dirt,stone,cobble,wood,log,leaves,brick,glass,sand,snow,water,gold,iron,glow,lava,ice,red,orange,yellow,green,blue,purple,pink,white,black,obsidian,air(用來刪除)',
+        '可用指令 op（皆使用相對座標）：',
+        '  【新增】{"op":"box","x1":-2,"y1":0,"z1":-2,"x2":2,"y2":2,"z2":2,"t":"brick"}',
+        '  【空心建築】{"op":"hollow","x1":-3,"y1":0,"z1":-3,"x2":3,"y2":3,"z2":3,"t":"wood"}',
+        '  【球體】{"op":"sphere","x":0,"y":4,"z":0,"r":2,"t":"leaves"}  (t 填 air 可挖球形洞)',
+        '  【直線】{"op":"line","x1":0,"y1":0,"z1":0,"x2":0,"y2":5,"z2":0,"t":"gold"}',
+        '  【單顆/刪1格】{"op":"set","x":0,"y":2,"z":0,"t":"glow"}  (t 填 air 刪除該格)',
+        '  【刪除區塊】{"op":"clear","x1":0,"y1":1,"z1":3,"x2":0,"y2":2,"z2":3}  (可加 "t":"wood" 代表只刪 wood)',
+        '  【刪除整種材質】{"op":"clear_mat","t":"water"}  (把周圍該材質全部清光)',
+        '  【替換材質】{"op":"replace","from":"brick","to":"gold"}  (可加 x1..z2 限制範圍；to 填 air 等同刪除)',
+        '回傳格式：{"name":"簡短動作說明","ops":[...最多 28 個指令...]}',
+        '【目前周圍環境】',
+        `玩家站在相對座標 (${relPx}, ${relPy}, ${relPz})，新增實心方塊時請避開玩家身上。`,
+        worldView,
+        '【規則】',
+        '- 玩家說「刪/拆/挖/清/移除/砍/抽乾」時，請對準上方已存在的座標區間使用 clear、clear_mat 或 set(t:"air")！',
+        '- 玩家說「換/改/變成」時，請使用 replace！',
+        '- 玩家說「蓋新建築」時，請挑空地(.)避免蓋壞既有建築；房子請用 hollow + clear 挖寬2高2的門。',
+        `玩家指令：「${wish}」`
       ].join('\n');
 
       try {
@@ -597,11 +725,11 @@
         const s = raw.indexOf('{'), e = raw.lastIndexOf('}');
         if (s === -1 || e === -1) throw new Error('AI 沒有回傳 JSON');
         const plan = JSON.parse(raw.slice(s, e + 1));
-        if (!Array.isArray(plan.ops) || plan.ops.length === 0) throw new Error('AI 沒有給建造指令');
-        applyOpsList(plan.ops, ox, oy, oz, true);
-        toast(`✨ AI 拼好了「${plan.name || wish}」！`);
+        if (!Array.isArray(plan.ops) || plan.ops.length === 0) throw new Error('AI 沒有給建造/刪除指令');
+        const stats = applyOpsList(plan.ops, ox, oy, oz, true);
+        toast(`✨ ${plan.name || wish}（+${stats.added} / -${stats.removed} 格）`);
       } catch (err) {
-        toast(`建造失敗：${err.message}`, 5500);
+        toast(`執行失敗：${err.message}`, 5500);
       } finally {
         $('buildBtn').disabled = false;
       }
@@ -609,14 +737,14 @@
     $('aiInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('buildBtn').click(); });
 
     $('undoBtn').onclick = () => {
-      if (!undoStack.length) { toast('沒有可以復原的 AI 建築'); return; }
+      if (!undoStack.length) { toast('沒有可以復原的 AI 動作'); return; }
       const rec = undoStack.pop();
       rec.forEach((oldType, k) => {
         const [x, y, z] = k.split(',').map(Number);
-        setBlock(x, y, z, oldType, null);
+        setBlock(x, y, z, oldType, null, null);
       });
       updateStat();
-      toast('↩️ 已復原上一次 AI 建築');
+      toast('↩️ 已復原上一次 AI 動作（包含復原被刪掉的方塊）');
     };
 
     // ===== 物理碰撞與主迴圈 =====
