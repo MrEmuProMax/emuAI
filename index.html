@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>AI 方塊世界 — 自訂顏色模板版</title>
+  <title>AI 方塊世界 — 廣域視野與對話輸出版</title>
   <style>
     * { box-sizing: border-box; }
     html, body {
@@ -22,12 +22,30 @@
       border-radius: 11px; padding: 9px 13px;
       backdrop-filter: blur(6px);
     }
-    #tl { top: 12px; left: 12px; font-size: 12px; line-height: 1.5; pointer-events: none; }
+    #tl { top: 12px; left: 12px; font-size: 12px; line-height: 1.45; pointer-events: none; width: 295px; }
+    #aiPanel {
+      top: 104px; left: 12px; width: 295px;
+      padding: 8px 10px; display: flex; flex-direction: column; gap: 6px;
+    }
+    .aiHead {
+      display: flex; justify-content: space-between; align-items: center;
+      font-size: 12px; font-weight: 700; color: #7ee787;
+    }
+    #aiLog {
+      max-height: 220px; overflow-y: auto;
+      display: flex; flex-direction: column; gap: 6px;
+      font-size: 12.5px; line-height: 1.45;
+    }
+    #aiLog.collapsed { display: none; }
+    .chatMsg { padding: 6px 8px; border-radius: 8px; white-space: pre-wrap; word-break: break-word; }
+    .chatMsg.user { background: rgba(79, 141, 255, 0.25); border-left: 2px solid #7c9cff; }
+    .chatMsg.ai { background: rgba(255, 255, 255, 0.08); border-left: 2px solid #5ce1a0; }
+    .chatMeta { font-size: 11px; color: #ffd166; margin-top: 3px; }
     #tr { top: 12px; right: 12px; display: flex; gap: 6px; padding: 7px; }
     #toast {
       top: 12px; left: 50%; transform: translateX(-50%);
       display: none; font-size: 13px; font-weight: 600;
-      border-color: #7ee787; white-space: nowrap; max-width: 90vw;
+      border-color: #7ee787; white-space: nowrap; max-width: 56vw;
       overflow: hidden; text-overflow: ellipsis; pointer-events: none;
     }
     #cross {
@@ -62,6 +80,11 @@
       background: #283044; color: #fff; font-size: 12px; font-weight: 700; cursor: pointer;
     }
     .modeBtn.on { background: #ffd166; color: #121620; border-color: #ffd166; }
+    .miniBtn {
+      padding: 2px 7px; font-size: 11px; border-radius: 6px;
+      border: 1px solid rgba(255,255,255,0.22); background: rgba(255,255,255,0.1);
+      color: #fff; cursor: pointer;
+    }
     .bar {
       display: flex; gap: 7px; background: rgba(18,22,32,0.84);
       border: 1px solid rgba(255,255,255,0.22); border-radius: 11px; padding: 7px;
@@ -82,6 +105,11 @@
       background: #4a151b; border: 1px solid #ff6b6b; padding: 12px;
       border-radius: 10px; display: none; font-size: 13px; white-space: pre-wrap;
     }
+    @media (max-width: 680px) {
+      #tl { width: 210px; }
+      #aiPanel { width: calc(100% - 24px); max-width: 340px; top: 106px; }
+      #aiLog { max-height: 130px; }
+    }
   </style>
   <script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
 </head>
@@ -91,9 +119,19 @@
 
   <div id="tl" class="hud">
     <div style="font-size:15px;font-weight:800">🧱 AI 方塊世界</div>
-    <div>WASD走動・Space跳躍・Shift加速・V切換視角</div>
-    <div>輕按：挖/放方塊・長按/拖曳：轉視角</div>
+    <div>WASD走動・Space跳躍・Shift加速・V視角</div>
+    <div>輕按：挖/放・長按/拖曳：轉視角</div>
     <div id="stat" style="color:#ffd166">方塊數：0</div>
+  </div>
+
+  <div id="aiPanel" class="hud">
+    <div class="aiHead">
+      <span>💬 AI 回覆（已隱藏程式碼）</span>
+      <button class="miniBtn" id="toggleLogBtn" type="button">收合</button>
+    </div>
+    <div id="aiLog">
+      <div class="chatMsg ai">你可以叫我加方塊、刪方塊、換顏色，或直接問我「你看到周圍有什麼？」</div>
+    </div>
   </div>
 
   <div id="tr" class="hud">
@@ -111,7 +149,7 @@
       <input type="color" id="colorPick" value="#ff77aa" title="自訂顏色方塊" />
     </div>
     <div class="bar">
-      <input id="aiInput" placeholder="加/刪/改都行（例：櫻花樹、湖綠色溫泉、把紅磚換成靛藍色、拆掉木屋）" maxlength="120" />
+      <input id="aiInput" placeholder="聊天/加/刪/改都行（例：你看到什麼？、種櫻花樹、把水抽乾、拆掉木屋）" maxlength="140" />
       <button id="buildBtn">✨ AI 執行</button>
       <button id="undoBtn" class="undo">復原 AI</button>
     </div>
@@ -129,7 +167,7 @@
       throw new Error('no THREE');
     }
 
-    // ===== 內建材質 + 統一像素方塊模板（支援任意自訂顏色與質感後綴） =====
+    // ===== 內建材質 + 統一像素方塊模板 =====
     const PALETTE = {
       grass:    { base: '#5ea843', acc: '#4b8f35', spec: '#76c457' },
       dirt:     { base: '#865b36', acc: '#6e492a', spec: '#9e6e44' },
@@ -161,15 +199,12 @@
     };
     const QUICK_BLOCKS = ['grass','dirt','stone','wood','brick','glass','leaves','sand','snow','water','gold','glow','red','yellow','blue','pink'];
 
-    // 用瀏覽器解析任意色碼 / 標準英文顏色名（支援 #rgb, #rrggbb, coral, teal...）
     const colorTestCtx = document.createElement('canvas').getContext('2d');
     function parseCssColor(str) {
       if (!str) return null;
       const s = str.trim().toLowerCase();
       if (/^#[0-9a-f]{6}$/.test(s)) return s;
-      if (/^#[0-9a-f]{3}$/.test(s)) {
-        return '#' + s[1] + s[1] + s[2] + s[2] + s[3] + s[3];
-      }
+      if (/^#[0-9a-f]{3}$/.test(s)) return '#' + s[1] + s[1] + s[2] + s[2] + s[3] + s[3];
       colorTestCtx.fillStyle = '#010203';
       colorTestCtx.fillStyle = s;
       const out = colorTestCtx.fillStyle;
@@ -184,60 +219,36 @@
       return '#' + [r, g, b].map((v) => v.toString(16).padStart(2, '0')).join('');
     }
 
-    // 統一解析材質規格（支援「名稱」、「#色碼」或「#色碼:glow / :glass / :water」）
     function resolveMatConfig(raw) {
       const clean = String(raw || 'stone').toLowerCase().trim();
       const parts = clean.split(':');
       const main = parts[0].trim();
       const style = parts[1] ? parts[1].trim() : '';
-
       let cfg;
       if (PALETTE[main]) {
         cfg = { ...PALETTE[main] };
       } else {
         const hex = parseCssColor(main);
-        if (hex) {
-          cfg = {
-            base: hex,
-            acc: shadeHex(hex, 0.78),
-            spec: shadeHex(hex, 1.2)
-          };
-        } else {
-          cfg = { ...PALETTE.stone };
-        }
+        cfg = hex
+          ? { base: hex, acc: shadeHex(hex, 0.78), spec: shadeHex(hex, 1.2) }
+          : { ...PALETTE.stone };
       }
-
-      if (style === 'glow') {
-        cfg.emissive = cfg.base;
-      } else if (style === 'glass') {
-        cfg.transparent = true;
-        cfg.opacity = 0.5;
-      } else if (style === 'water') {
-        cfg.transparent = true;
-        cfg.opacity = 0.68;
-        cfg.passable = true;
-      } else if (style === 'lava') {
-        cfg.emissive = cfg.base;
-        cfg.passable = true;
-      }
+      if (style === 'glow') cfg.emissive = cfg.base;
+      else if (style === 'glass') { cfg.transparent = true; cfg.opacity = 0.5; }
+      else if (style === 'water') { cfg.transparent = true; cfg.opacity = 0.68; cfg.passable = true; }
+      else if (style === 'lava') { cfg.emissive = cfg.base; cfg.passable = true; }
       return cfg;
     }
 
-    // 統一 16x16 方塊像素模板（內建名稱與自訂顏色都用同一套質感）
     function makeBlockTemplateTex(cfg, seedStr) {
       const c = document.createElement('canvas');
       c.width = 16; c.height = 16;
       const ctx = c.getContext('2d');
       ctx.fillStyle = cfg.base;
       ctx.fillRect(0, 0, 16, 16);
-
       let s = 2166136261;
-      for (let i = 0; i < seedStr.length; i++) {
-        s = Math.imul(s ^ seedStr.charCodeAt(i), 16777619) >>> 0;
-      }
+      for (let i = 0; i < seedStr.length; i++) s = Math.imul(s ^ seedStr.charCodeAt(i), 16777619) >>> 0;
       const rnd = () => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return s / 4294967296; };
-
-      // 內部像素顆粒陰影與亮點
       for (let y = 1; y < 15; y++) {
         for (let x = 1; x < 15; x++) {
           const r = rnd();
@@ -245,16 +256,12 @@
           else if (r > 0.84) { ctx.fillStyle = cfg.spec; ctx.fillRect(x, y, 1, 1); }
         }
       }
-      // 統一立體斜角邊框（左上微亮、右下微暗）
       ctx.globalAlpha = 0.35;
       ctx.fillStyle = cfg.spec;
-      ctx.fillRect(0, 0, 16, 1);
-      ctx.fillRect(0, 0, 1, 16);
+      ctx.fillRect(0, 0, 16, 1); ctx.fillRect(0, 0, 1, 16);
       ctx.fillStyle = cfg.acc;
-      ctx.fillRect(0, 15, 16, 1);
-      ctx.fillRect(15, 0, 1, 16);
+      ctx.fillRect(0, 15, 16, 1); ctx.fillRect(15, 0, 1, 16);
       ctx.globalAlpha = 1;
-
       const tex = new THREE.CanvasTexture(c);
       tex.magFilter = THREE.NearestFilter;
       tex.minFilter = THREE.NearestFilter;
@@ -278,10 +285,7 @@
       return m;
     }
 
-    function isPassable(type) {
-      return Boolean(resolveMatConfig(type).passable);
-    }
-
+    function isPassable(type) { return Boolean(resolveMatConfig(type).passable); }
     function isAir(type) {
       const t = String(type || '').toLowerCase().trim();
       return !t || t === 'air' || t === 'none' || t === 'empty' || t === 'delete';
@@ -310,7 +314,6 @@
       scene.add(cl);
     }
 
-    // 96x96 像素草地基底
     const groundTex = makeBlockTemplateTex(PALETTE.grass, 'ground-grass');
     groundTex.wrapS = groundTex.wrapT = THREE.RepeatWrapping;
     groundTex.repeat.set(96, 96);
@@ -323,14 +326,15 @@
     groundMesh.userData.isGround = true;
     scene.add(groundMesh);
 
-    // ===== 方塊系統（加、刪、替換、復原） =====
+    // ===== 方塊系統 =====
     const cubeGeo = new THREE.BoxGeometry(1, 1, 1);
     const worldGroup = new THREE.Group();
     scene.add(worldGroup);
     const blocks = new Map();
     const bkey = (x, y, z) => `${x},${y},${z}`;
     const undoStack = [];
-    const SCAN_R = 8;
+    const MAP_R = 10;     // 近距俯視圖半徑：21x21
+    const ACTION_R = 24;  // clear_mat / replace 預設範圍：49x49
 
     function setBlock(x, y, z, type, record = null, stats = null) {
       x = Math.round(x); y = Math.round(y); z = Math.round(z);
@@ -375,9 +379,10 @@
       } else if (kind === 'clear_mat' || kind === 'remove_mat') {
         const target = String(rawT || '').toLowerCase().trim();
         if (!target) return;
+        const limit = op.all ? 99 : ACTION_R;
         const toDel = [];
         blocks.forEach((b) => {
-          if (b.type === target && Math.abs(b.x - ox) <= SCAN_R && Math.abs(b.z - oz) <= SCAN_R) {
+          if (b.type === target && Math.abs(b.x - ox) <= limit && Math.abs(b.z - oz) <= limit) {
             toDel.push([b.x, b.y, b.z]);
           }
         });
@@ -390,18 +395,30 @@
         const fromT = String(op.from || '').toLowerCase().trim();
         const toT = op.to !== undefined ? op.to : rawT;
         const hasBox = op.x1 !== undefined && op.x2 !== undefined;
-        const x1 = hasBox ? Math.min(n(op.x1), n(op.x2)) : -SCAN_R;
-        const x2 = hasBox ? Math.max(n(op.x1), n(op.x2)) : SCAN_R;
-        const y1 = (op.y1 !== undefined && op.y2 !== undefined) ? Math.min(n(op.y1), n(op.y2)) : -2;
-        const y2 = (op.y1 !== undefined && op.y2 !== undefined) ? Math.max(n(op.y1), n(op.y2)) : 16;
-        const z1 = hasBox ? Math.min(n(op.z1), n(op.z2)) : -SCAN_R;
-        const z2 = hasBox ? Math.max(n(op.z1), n(op.z2)) : SCAN_R;
-        for (let x = x1; x <= x2; x++) {
-          for (let y = y1; y <= y2; y++) {
-            for (let z = z1; z <= z2; z++) {
-              const cur = blocks.get(bkey(ox + x, oy + y, oz + z));
-              if (cur && (!fromT || fromT === 'all' || cur.type === fromT)) {
-                put(x, y, z, toT);
+        if (!hasBox) {
+          const limit = op.all ? 99 : ACTION_R;
+          const targets = [];
+          blocks.forEach((b) => {
+            if (Math.abs(b.x - ox) <= limit && Math.abs(b.z - oz) <= limit &&
+                (!fromT || fromT === 'all' || b.type === fromT)) {
+              targets.push([b.x, b.y, b.z]);
+            }
+          });
+          for (const [x, y, z] of targets) {
+            if (budget.left <= 0) break;
+            setBlock(x, y, z, toT, rec, stats);
+            budget.left--;
+          }
+        } else {
+          const x1 = Math.min(n(op.x1), n(op.x2)), x2 = Math.max(n(op.x1), n(op.x2));
+          const y1 = (op.y1 !== undefined && op.y2 !== undefined) ? Math.min(n(op.y1), n(op.y2)) : -2;
+          const y2 = (op.y1 !== undefined && op.y2 !== undefined) ? Math.max(n(op.y1), n(op.y2)) : 32;
+          const z1 = Math.min(n(op.z1), n(op.z2)), z2 = Math.max(n(op.z1), n(op.z2));
+          for (let x = x1; x <= x2; x++) {
+            for (let y = y1; y <= y2; y++) {
+              for (let z = z1; z <= z2; z++) {
+                const cur = blocks.get(bkey(ox + x, oy + y, oz + z));
+                if (cur && (!fromT || fromT === 'all' || cur.type === fromT)) put(x, y, z, toT);
               }
             }
           }
@@ -454,7 +471,7 @@
 
     function applyOpsList(ops, ox, oy, oz, saveUndo = false) {
       const rec = saveUndo ? new Map() : null;
-      const budget = { left: 2000 };
+      const budget = { left: 2200 };
       const stats = { added: 0, removed: 0 };
       for (const op of ops.slice(0, 60)) applyOp(op, ox, oy, oz, rec, budget, stats);
       if (saveUndo && rec.size > 0) undoStack.push(rec);
@@ -467,7 +484,6 @@
       blocks.clear();
       undoStack.length = 0;
       const starterOps = [
-        // 小木屋
         { op: 'hollow', x1: -7, y1: 0, z1: -9, x2: -1, y2: 3, z2: -3, t: 'wood' },
         { op: 'box',    x1: -7, y1: 0, z1: -9, x2: -1, y2: 0, z2: -3, t: 'cobble' },
         { op: 'clear',  x1: -4, y1: 1, z1: -3, x2: -4, y2: 2, z2: -3 },
@@ -476,20 +492,16 @@
         { op: 'set',    x: -4, y: 1, z: -7, t: 'glow' },
         { op: 'box',    x1: -8, y1: 4, z1: -10, x2: 0, y2: 4, z2: -2, t: 'brick' },
         { op: 'box',    x1: -7, y1: 5, z1: -9, x2: -1, y2: 5, z2: -3, t: 'brick' },
-        // 石階
         { op: 'set', x: 1, y: 0, z: -4, t: 'stone' },
         { op: 'box', x1: 1, y1: 0, z1: -5, x2: 1, y2: 1, z2: -5, t: 'stone' },
         { op: 'box', x1: 1, y1: 0, z1: -6, x2: 1, y2: 2, z2: -6, t: 'stone' },
         { op: 'box', x1: 1, y1: 0, z1: -7, x2: 1, y2: 3, z2: -7, t: 'stone' },
-        // 小水池
         { op: 'box', x1: 4, y1: 0, z1: -7, x2: 9, y2: 0, z2: -2, t: 'sand' },
         { op: 'box', x1: 5, y1: 0, z1: -6, x2: 8, y2: 0, z2: -3, t: 'water' },
-        // 方塊樹
         { op: 'line', x1: -12, y1: 0, z1: -4, x2: -12, y2: 4, z2: -4, t: 'log' },
         { op: 'sphere', x: -12, y: 5, z: -4, r: 2, t: 'leaves' },
         { op: 'line', x1: 12, y1: 0, z1: -5, x2: 12, y2: 4, z2: -5, t: 'log' },
         { op: 'sphere', x: 12, y: 5, z: -5, r: 2, t: 'leaves' },
-        // 黃金柱子
         { op: 'box', x1: 4, y1: 0, z1: 3, x2: 4, y2: 3, z2: 3, t: 'gold' }
       ];
       applyOpsList(starterOps, 0, 0, 0, false);
@@ -518,7 +530,7 @@
     hoverBox.visible = false;
     scene.add(hoverBox);
 
-    // ===== UI：預設方塊 + 自訂色盤 =====
+    // ===== UI =====
     let mode = 'dig', selBlock = 'wood';
     function clearActiveSwatches() {
       document.querySelectorAll('.swatch').forEach((el) => el.classList.remove('active'));
@@ -530,19 +542,12 @@
       btn.title = b;
       btn.style.background = PALETTE[b].base;
       btn.onclick = () => {
-        selBlock = b;
-        mode = 'place';
-        refreshMode();
-        clearActiveSwatches();
-        btn.classList.add('active');
+        selBlock = b; mode = 'place'; refreshMode(); clearActiveSwatches(); btn.classList.add('active');
       };
       $('hotbar').appendChild(btn);
     });
     const pickCustomColor = () => {
-      selBlock = $('colorPick').value;
-      mode = 'place';
-      refreshMode();
-      clearActiveSwatches();
+      selBlock = $('colorPick').value; mode = 'place'; refreshMode(); clearActiveSwatches();
       $('colorPick').classList.add('active');
     };
     $('colorPick').addEventListener('input', pickCustomColor);
@@ -554,6 +559,30 @@
     }
     $('modeDig').onclick = () => { mode = 'dig'; refreshMode(); };
     $('modePlace').onclick = () => { mode = 'place'; refreshMode(); };
+
+    $('toggleLogBtn').onclick = () => {
+      const collapsed = $('aiLog').classList.toggle('collapsed');
+      $('toggleLogBtn').textContent = collapsed ? '展開' : '收合';
+    };
+
+    function addChatLog(role, text, meta = '') {
+      const box = $('aiLog');
+      const div = document.createElement('div');
+      div.className = `chatMsg ${role}`;
+      div.textContent = text;
+      if (meta) {
+        const m = document.createElement('div');
+        m.className = 'chatMeta';
+        m.textContent = meta;
+        div.appendChild(m);
+      }
+      box.appendChild(div);
+      box.scrollTop = box.scrollHeight;
+      if (box.classList.contains('collapsed')) {
+        box.classList.remove('collapsed');
+        $('toggleLogBtn').textContent = '收合';
+      }
+    }
 
     function toggleCam() {
       firstPerson = !firstPerson;
@@ -569,14 +598,14 @@
     };
 
     let toastT = null;
-    function toast(msg, ms = 3800) {
+    function toast(msg, ms = 3600) {
       $('toast').textContent = msg;
       $('toast').style.display = 'block';
       if (toastT) clearTimeout(toastT);
       if (ms > 0) toastT = setTimeout(() => { $('toast').style.display = 'none'; }, ms);
     }
 
-    // ===== 鍵盤控制 =====
+    // ===== 鍵盤 & 滑鼠 =====
     const keys = {};
     window.addEventListener('keydown', (e) => {
       if (document.activeElement && document.activeElement.tagName === 'INPUT') return;
@@ -586,128 +615,125 @@
     });
     window.addEventListener('keyup', (e) => { keys[e.code] = false; });
 
-    // ===== 滑鼠 / 觸控：輕按挖或放、長按或拖曳轉視角 =====
     const raycaster = new THREE.Raycaster();
     const pointer = new THREE.Vector2();
 
     function updateHover(clientX, clientY) {
-      if (firstPerson) {
-        pointer.set(0, 0);
-      } else {
+      if (firstPerson) pointer.set(0, 0);
+      else {
         pointer.x = (clientX / window.innerWidth) * 2 - 1;
         pointer.y = -(clientY / window.innerHeight) * 2 + 1;
       }
       raycaster.setFromCamera(pointer, camera);
       const hits = raycaster.intersectObjects([groundMesh, worldGroup], true);
-      if (!hits.length || hits[0].distance > 35) {
-        hoverBox.visible = false;
-        return null;
-      }
+      if (!hits.length || hits[0].distance > 35) { hoverBox.visible = false; return null; }
       const h = hits[0];
-      if (h.object.userData.isGround) {
-        hoverBox.position.set(Math.round(h.point.x), 0.5, Math.round(h.point.z));
-      } else {
-        hoverBox.position.copy(h.object.position);
-      }
+      if (h.object.userData.isGround) hoverBox.position.set(Math.round(h.point.x), 0.5, Math.round(h.point.z));
+      else hoverBox.position.copy(h.object.position);
       hoverBox.visible = true;
       return h;
     }
 
     let pressing = false, rotating = false;
     let downX = 0, downY = 0, downTime = 0, lx = 0, ly = 0, holdTimer = null;
-    const TAP_MS = 220;
-    const MOVE_PX = 10;
+    const TAP_MS = 220, MOVE_PX = 10;
 
     $('scene').addEventListener('pointerdown', (e) => {
-      pressing = true;
-      rotating = false;
-      downX = lx = e.clientX;
-      downY = ly = e.clientY;
+      pressing = true; rotating = false;
+      downX = lx = e.clientX; downY = ly = e.clientY;
       downTime = performance.now();
       clearTimeout(holdTimer);
       holdTimer = setTimeout(() => {
-        if (pressing) {
-          rotating = true;
-          $('scene').style.cursor = 'grabbing';
-        }
+        if (pressing) { rotating = true; $('scene').style.cursor = 'grabbing'; }
       }, TAP_MS);
     });
 
     window.addEventListener('pointermove', (e) => {
-      if (!pressing) {
-        updateHover(e.clientX, e.clientY);
-        return;
-      }
+      if (!pressing) { updateHover(e.clientX, e.clientY); return; }
       if (!rotating && Math.hypot(e.clientX - downX, e.clientY - downY) >= MOVE_PX) {
-        rotating = true;
-        lx = e.clientX;
-        ly = e.clientY;
-        $('scene').style.cursor = 'grabbing';
+        rotating = true; lx = e.clientX; ly = e.clientY; $('scene').style.cursor = 'grabbing';
       }
       if (rotating) {
         yaw -= (e.clientX - lx) * 0.006;
         pitch = Math.max(-1.1, Math.min(1.25, pitch + (e.clientY - ly) * 0.005));
-        lx = e.clientX;
-        ly = e.clientY;
+        lx = e.clientX; ly = e.clientY;
       }
     });
 
     window.addEventListener('pointerup', (e) => {
       if (!pressing) return;
       clearTimeout(holdTimer);
-      const isTap = !rotating &&
-        (performance.now() - downTime < TAP_MS) &&
-        (Math.hypot(e.clientX - downX, e.clientY - downY) < MOVE_PX);
-      pressing = false;
-      rotating = false;
-      $('scene').style.cursor = 'crosshair';
-
+      const isTap = !rotating && (performance.now() - downTime < TAP_MS) && (Math.hypot(e.clientX - downX, e.clientY - downY) < MOVE_PX);
+      pressing = false; rotating = false; $('scene').style.cursor = 'crosshair';
       if (isTap && e.target === $('scene')) {
         const h = updateHover(e.clientX, e.clientY);
         if (!h) return;
         if (mode === 'dig' && !h.object.userData.isGround) {
           const { bx, by, bz } = h.object.userData;
-          setBlock(bx, by, bz, null);
-          updateStat();
+          setBlock(bx, by, bz, null); updateStat();
         } else if (mode === 'place') {
           let tx, ty, tz;
-          if (h.object.userData.isGround) {
-            tx = Math.round(h.point.x); ty = 0; tz = Math.round(h.point.z);
-          } else {
+          if (h.object.userData.isGround) { tx = Math.round(h.point.x); ty = 0; tz = Math.round(h.point.z); }
+          else {
             const n = h.face.normal;
             tx = h.object.userData.bx + Math.round(n.x);
             ty = h.object.userData.by + Math.round(n.y);
             tz = h.object.userData.bz + Math.round(n.z);
           }
-          setBlock(tx, ty, tz, selBlock);
-          updateStat();
+          setBlock(tx, ty, tz, selBlock); updateStat();
         }
       }
     });
 
     window.addEventListener('pointercancel', () => {
-      clearTimeout(holdTimer);
-      pressing = false;
-      rotating = false;
-      $('scene').style.cursor = 'crosshair';
+      clearTimeout(holdTimer); pressing = false; rotating = false; $('scene').style.cursor = 'crosshair';
     });
-
     $('scene').addEventListener('wheel', (e) => {
       if (!firstPerson) dist = Math.max(3.5, Math.min(26, dist + e.deltaY * 0.01));
     }, { passive: true });
-
     window.addEventListener('resize', () => {
       camera.aspect = window.innerWidth / window.innerHeight;
       camera.updateProjectionMatrix();
       renderer.setSize(window.innerWidth, window.innerHeight);
     });
 
-    // ===== 掃描周圍世界 =====
+    // ===== 廣域世界掃描（全地圖材質區間 + 四方位摘要 + 21x21 近距俯視圖） =====
     function scanWorldAround(ox, oy, oz) {
-      const matBounds = new Map();
-      const mapRows = [];
-      let total = 0;
+      const worldMats = new Map();
+      const dirs = { '北(-z)': new Set(), '南(+z)': new Set(), '西(-x)': new Set(), '東(+x)': new Set() };
 
+      blocks.forEach((b) => {
+        const dx = b.x - ox, dy = b.y - oy, dz = b.z - oz;
+        let mb = worldMats.get(b.type);
+        if (!mb) {
+          mb = { x1: dx, x2: dx, y1: dy, y2: dy, z1: dz, z2: dz, count: 0 };
+          worldMats.set(b.type, mb);
+        } else {
+          if (dx < mb.x1) mb.x1 = dx; if (dx > mb.x2) mb.x2 = dx;
+          if (dy < mb.y1) mb.y1 = dy; if (dy > mb.y2) mb.y2 = dy;
+          if (dz < mb.z1) mb.z1 = dz; if (dz > mb.z2) mb.z2 = dz;
+        }
+        mb.count++;
+
+        if (dz < -2) dirs['北(-z)'].add(b.type);
+        if (dz > 2)  dirs['南(+z)'].add(b.type);
+        if (dx < -2) dirs['西(-x)'].add(b.type);
+        if (dx > 2)  dirs['東(+x)'].add(b.type);
+      });
+
+      if (blocks.size === 0) return '整個 96x96 世界目前都是平坦空地，沒有任何方塊。';
+
+      const summary = [...worldMats.entries()]
+        .sort((a, b) => b[1].count - a[1].count)
+        .slice(0, 16)
+        .map(([t, m]) => `- ${t} (${m.count}格): x=${m.x1}..${m.x2}, y=${m.y1}..${m.y2}, z=${m.z1}..${m.z2}`)
+        .join('\n');
+
+      const dirText = Object.entries(dirs)
+        .map(([label, set]) => `${label}: ${set.size ? [...set].slice(0, 8).join(',') : '空地'}`)
+        .join(' ｜ ');
+
+      // 近距 21x21 俯視圖（y=-2..32，取最高點顯示）
       const sym = (t) => {
         if (!t) return '.';
         if (t === 'water' || t.endsWith(':water')) return 'W';
@@ -722,55 +748,63 @@
         return '#';
       };
 
-      for (let dz = -SCAN_R; dz <= SCAN_R; dz++) {
+      const rows = [];
+      for (let dz = -MAP_R; dz <= MAP_R; dz++) {
         let row = '';
-        for (let dx = -SCAN_R; dx <= SCAN_R; dx++) {
-          let topType = null;
-          for (let dy = -2; dy <= 16; dy++) {
+        for (let dx = -MAP_R; dx <= MAP_R; dx++) {
+          let top = null;
+          for (let dy = 32; dy >= -2; dy--) {
             const b = blocks.get(bkey(ox + dx, oy + dy, oz + dz));
-            if (!b) continue;
-            total++;
-            topType = b.type;
-            let mb = matBounds.get(b.type);
-            if (!mb) {
-              mb = { x1: dx, x2: dx, y1: dy, y2: dy, z1: dz, z2: dz, count: 0 };
-              matBounds.set(b.type, mb);
-            } else {
-              if (dx < mb.x1) mb.x1 = dx; if (dx > mb.x2) mb.x2 = dx;
-              if (dy < mb.y1) mb.y1 = dy; if (dy > mb.y2) mb.y2 = dy;
-              if (dz < mb.z1) mb.z1 = dz; if (dz > mb.z2) mb.z2 = dz;
-            }
-            mb.count++;
+            if (b) { top = b.type; break; }
           }
-          row += sym(topType);
+          row += sym(top);
         }
-        mapRows.push(row);
+        rows.push(row);
       }
 
-      if (total === 0) return `周圍 (-${SCAN_R}~${SCAN_R}) 目前是平坦空地，沒有任何方塊。`;
-
-      const summary = [...matBounds.entries()]
-        .sort((a, b) => b[1].count - a[1].count)
-        .slice(0, 10)
-        .map(([t, m]) => `- ${t} (${m.count}格): x=${m.x1}..${m.x2}, y=${m.y1}..${m.y2}, z=${m.z1}..${m.z2}`)
-        .join('\n');
-
       return [
-        `周圍 (-${SCAN_R}~${SCAN_R}) 共有 ${total} 個方塊。`,
-        '已存在材質座標區間（相對座標）：',
-        summary,
-        `俯視圖（x=-${SCAN_R}..${SCAN_R} 左→右，z=-${SCAN_R}..${SCAN_R} 上→下；.=空地 W=水 L=岩漿 H=木 T=葉 B=磚石 G=玻璃 *=光/金 S=沙 C=自訂色 #=其他）：`,
-        mapRows.join('\n')
+        `全地圖(96x96)共有 ${blocks.size} 個方塊，共 ${worldMats.size} 種材質。`,
+        `【全地圖材質精確座標（相對於本次中心 0,0,0）】\n${summary}`,
+        `【四個方向看得到的材質】${dirText}`,
+        `【近距俯視圖 x=-${MAP_R}..${MAP_R}(左→右), z=-${MAP_R}..${MAP_R}(上→下) .=空 W=水 L=岩漿 H=木 T=葉 B=磚石 G=玻璃 *=光/金 S=沙 C=自訂色 #=其他】`,
+        rows.join('\n')
       ].join('\n');
     }
 
-    // ===== AI 建造 / 刪除 / 替換（支援自訂顏色，固定 sessionId 不洗版） =====
+    // ===== 移除程式碼 / JSON，只留給玩家看的純文字 =====
+    function stripCodeAndJson(raw, jsonStart, jsonEnd) {
+      let text = String(raw || '');
+      if (jsonStart >= 0 && jsonEnd > jsonStart) {
+        text = text.slice(0, jsonStart) + '\n' + text.slice(jsonEnd + 1);
+      }
+      // 清除任何 Markdown 程式碼區塊 ```...```
+      text = text.replace(/```[\s\S]*?```/g, '');
+      text = text.replace(/`([^`]*)`/g, '$1');
+      // 清除多餘空行
+      text = text.split('\n').map((l) => l.trim()).filter(Boolean).join('\n').trim();
+      return text;
+    }
+
+    function extractFirstJson(raw) {
+      const cleaned = String(raw || '').replace(/```json\s*/gi, '').replace(/```/g, '');
+      const s = cleaned.indexOf('{');
+      const e = cleaned.lastIndexOf('}');
+      if (s === -1 || e <= s) return { plan: null, s: -1, e: -1 };
+      try {
+        return { plan: JSON.parse(cleaned.slice(s, e + 1)), s, e };
+      } catch {
+        return { plan: null, s: -1, e: -1 };
+      }
+    }
+
+    // ===== AI 執行（支援純聊天、加、刪、改、自訂色） =====
     $('buildBtn').onclick = async () => {
       const wish = $('aiInput').value.trim();
-      if (!wish) { toast('輸入想叫 AI 加方塊、刪方塊、換顏色或造新東西的指令！'); return; }
+      if (!wish) { toast('輸入想聊的話，或想叫 AI 加/刪/改方塊的指令！'); return; }
       $('aiInput').value = '';
       $('buildBtn').disabled = true;
-      toast(`⏳ AI 正在觀察周圍並執行「${wish}」...`, 0);
+      addChatLog('user', wish);
+      toast(`⏳ AI 正在觀察世界並思考...`, 0);
 
       const fx = -Math.sin(yaw), fz = -Math.cos(yaw);
       const ox = Math.round(player.position.x + fx * 6);
@@ -779,32 +813,33 @@
       const relPx = Math.round(player.position.x - ox);
       const relPy = Math.round(player.position.y - oy);
       const relPz = Math.round(player.position.z - oz);
+      const lookDir = Math.abs(fx) >= Math.abs(fz)
+        ? (fx > 0 ? '東(+x)' : '西(-x)')
+        : (fz > 0 ? '南(+z)' : '北(-z)');
       const worldView = scanWorldAround(ox, oy, oz);
 
       const prompt = [
-        '你是 Minecraft 方塊建築與拆除師，只能輸出「一個合法 JSON 物件」，勿加 Markdown 或解釋。',
+        '你是 Minecraft 方塊世界的 AI 夥伴兼建築師。',
+        '請用繁體中文回答在 "say" 欄位裡（聊天、觀察描述、解釋你做了什麼都可以），並把要做的方塊動作放在 "ops" 陣列中。',
+        '如果玩家只是純聊天或問你看到了什麼，可以回傳 "ops": []。',
+        '輸出格式必須為單一合法 JSON 物件：',
+        '{"say":"給玩家看的自然中文回覆","name":"簡短動作名稱","ops":[...]}',
         '【材質 t 規則】',
-        '- 預設名稱：grass,dirt,stone,cobble,wood,log,leaves,brick,glass,sand,snow,water,gold,iron,glow,lava,ice,red,orange,yellow,green,blue,purple,pink,white,black,obsidian,air(刪除用)',
-        '- 如果預設名稱裡「沒有」你需要的顏色（例如櫻花粉、湖綠色、奶油白、咖啡棕、靛藍、薄荷綠、暗紅、彩虹色等），請直接自己創造 #RRGGBB 六碼色票當作 t！系統會自動套用方塊像素模板生成。',
-        '- 自訂顏色也可以加質感後綴：例如 "#ff88aa:glow"（發光）、"#66ddff:glass"（半透明玻璃）、"#22bbaa:water"（可穿過水面）。',
-        '【可用指令 op（皆為相對座標）】',
+        '- 預設名稱：grass,dirt,stone,cobble,wood,log,leaves,brick,glass,sand,snow,water,gold,iron,glow,lava,ice,red,orange,yellow,green,blue,purple,pink,white,black,obsidian,air(刪除)',
+        '- 如果預設名稱沒有適合的顏色，請直接自訂 #RRGGBB 六碼色碼（可加後綴 :glow / :glass / :water，例如 "#ffb7d5" 或 "#44ffbb:glow"）。',
+        '【可用指令 op（皆使用相對座標，最多 28 個）】',
         '  {"op":"box","x1":-2,"y1":0,"z1":-2,"x2":2,"y2":2,"z2":2,"t":"#ffb7d5"}',
         '  {"op":"hollow","x1":-3,"y1":0,"z1":-3,"x2":3,"y2":3,"z2":3,"t":"wood"}',
-        '  {"op":"sphere","x":0,"y":4,"z":0,"r":2,"t":"leaves"}  (t 填 air 可挖球形洞)',
+        '  {"op":"sphere","x":0,"y":4,"z":0,"r":2,"t":"leaves"}  (t:"air" 可挖洞)',
         '  {"op":"line","x1":0,"y1":0,"z1":0,"x2":0,"y2":5,"z2":0,"t":"#ffd166:glow"}',
-        '  {"op":"set","x":0,"y":2,"z":0,"t":"#66ddff:glass"}  (t 填 air 刪 1 格)',
-        '  {"op":"clear","x1":0,"y1":1,"z1":3,"x2":0,"y2":2,"z2":3}  (可加 "t":"wood" 只刪 wood)',
-        '  {"op":"clear_mat","t":"water"}  (把周圍該材質或該色碼全部清光)',
-        '  {"op":"replace","from":"brick","to":"#1f3c88"}  (可加 x1..z2；to 填 air 等同刪除)',
-        '回傳格式：{"name":"簡短動作說明","ops":[...最多 28 個指令...]}',
-        '【目前周圍環境】',
-        `玩家站在相對座標 (${relPx}, ${relPy}, ${relPz})，新增實心方塊時請避開玩家身上。`,
+        '  {"op":"set","x":0,"y":2,"z":0,"t":"#66ddff:glass"}  (t:"air" 刪 1 格)',
+        '  {"op":"clear","x1":0,"y1":1,"z1":3,"x2":0,"y2":2,"z2":3}  (可加 "t":"wood" 只刪該材質)',
+        '  {"op":"clear_mat","t":"water","all":true}  (刪除全地圖該材質或色碼)',
+        '  {"op":"replace","from":"brick","to":"#1f3c88","all":true}  (可加 x1..z2 限制範圍；to:"air" 等同刪除)',
+        '【目前你看到的完整世界資訊】',
+        `玩家站在相對座標 (${relPx}, ${relPy}, ${relPz})，面向「${lookDir}」。`,
         worldView,
-        '【原則】',
-        '- 刪/拆/挖/清/移除/砍/抽乾 → 對準上方座標區間用 clear、clear_mat 或 set(t:"air")。',
-        '- 換/改/變色 → 使用 replace（可用預設名或自訂 #RRGGBB 色碼）。',
-        '- 蓋新建築 → 挑空地(.)避免蓋壞既有方塊；房子請用 hollow + clear 挖寬2高2的門。',
-        `玩家指令：「${wish}」`
+        `玩家訊息：「${wish}」`
       ].join('\n');
 
       try {
@@ -815,14 +850,31 @@
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || ('HTTP ' + res.status));
-        const raw = String(data.reply || '').replace(/```json/gi, '').replace(/```/g, '');
-        const s = raw.indexOf('{'), e = raw.lastIndexOf('}');
-        if (s === -1 || e === -1) throw new Error('AI 沒有回傳 JSON');
-        const plan = JSON.parse(raw.slice(s, e + 1));
-        if (!Array.isArray(plan.ops) || plan.ops.length === 0) throw new Error('AI 沒有給建造/刪除指令');
-        const stats = applyOpsList(plan.ops, ox, oy, oz, true);
-        toast(`✨ ${plan.name || wish}（+${stats.added} / -${stats.removed} 格）`);
+        const rawReply = String(data.reply || '');
+        const { plan } = extractFirstJson(rawReply);
+
+        if (plan) {
+          // 同時抓取 JSON 以外的文字 + JSON 內的 say / name
+          const stripped = stripCodeAndJson(rawReply, rawReply.indexOf('{'), rawReply.lastIndexOf('}'));
+          const sayText = [plan.say || plan.msg || '', stripped].filter(Boolean).join('\n').trim() || plan.name || '已完成！';
+
+          let meta = '';
+          if (Array.isArray(plan.ops) && plan.ops.length > 0) {
+            const stats = applyOpsList(plan.ops, ox, oy, oz, true);
+            meta = `動作：${plan.name || '方塊操作'}（+${stats.added} / -${stats.removed} 格）`;
+            toast(`✨ ${plan.name || wish}（+${stats.added} / -${stats.removed} 格）`);
+          } else {
+            toast('💬 AI 已回覆');
+          }
+          addChatLog('ai', sayText, meta);
+        } else {
+          // AI 沒回 JSON 時，去掉程式碼區塊後直接把文字顯示在畫面上！
+          const pureText = stripCodeAndJson(rawReply, -1, -1) || '（AI 回傳了空白或只有程式碼）';
+          addChatLog('ai', pureText);
+          toast('💬 AI 已回覆');
+        }
       } catch (err) {
+        addChatLog('ai', '執行失敗：' + err.message);
         toast(`執行失敗：${err.message}`, 5500);
       } finally {
         $('buildBtn').disabled = false;
