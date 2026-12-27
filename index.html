@@ -3,12 +3,12 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>AI 方塊世界 — 結構辨識與全座標版</title>
+  <title>AI 方塊世界 — 光滑鮮明紋路版</title>
   <style>
     * { box-sizing: border-box; }
     html, body {
       margin: 0; padding: 0; width: 100%; height: 100%;
-      overflow: hidden; background: #78b7ff;
+      overflow: hidden; background: #6cb8ff;
       font-family: system-ui, -apple-system, sans-serif; color: #fff;
     }
     #scene {
@@ -17,10 +17,10 @@
     }
     .hud {
       position: fixed; z-index: 10;
-      background: rgba(18, 22, 32, 0.8);
-      border: 1px solid rgba(255,255,255,0.2);
-      border-radius: 11px; padding: 9px 13px;
-      backdrop-filter: blur(6px);
+      background: rgba(18, 24, 38, 0.78);
+      border: 1px solid rgba(255,255,255,0.22);
+      border-radius: 12px; padding: 9px 13px;
+      backdrop-filter: blur(8px);
     }
     #tl { top: 12px; left: 12px; font-size: 12px; line-height: 1.45; pointer-events: none; width: 295px; }
     #aiPanel {
@@ -29,7 +29,7 @@
     }
     .aiHead {
       display: flex; justify-content: space-between; align-items: center;
-      font-size: 12px; font-weight: 700; color: #7ee787;
+      font-size: 12px; font-weight: 700; color: #7dffb3;
     }
     #aiLog {
       max-height: 220px; overflow-y: auto;
@@ -38,67 +38,71 @@
     }
     #aiLog.collapsed { display: none; }
     .chatMsg { padding: 6px 8px; border-radius: 8px; white-space: pre-wrap; word-break: break-word; }
-    .chatMsg.user { background: rgba(79, 141, 255, 0.25); border-left: 2px solid #7c9cff; }
-    .chatMsg.ai { background: rgba(255, 255, 255, 0.08); border-left: 2px solid #5ce1a0; }
-    .chatMeta { font-size: 11px; color: #ffd166; margin-top: 3px; }
+    .chatMsg.user { background: rgba(79, 141, 255, 0.28); border-left: 2px solid #82abff; }
+    .chatMsg.ai { background: rgba(255, 255, 255, 0.1); border-left: 2px solid #5ef0a8; }
+    .chatMeta { font-size: 11px; color: #ffe066; margin-top: 3px; }
     #tr { top: 12px; right: 12px; display: flex; gap: 6px; padding: 7px; }
     #toast {
       top: 12px; left: 50%; transform: translateX(-50%);
       display: none; font-size: 13px; font-weight: 600;
-      border-color: #7ee787; white-space: nowrap; max-width: 56vw;
+      border-color: #7dffb3; white-space: nowrap; max-width: 56vw;
       overflow: hidden; text-overflow: ellipsis; pointer-events: none;
     }
     #cross {
       position: fixed; top: 50%; left: 50%; width: 14px; height: 14px;
       transform: translate(-50%, -50%); z-index: 5; pointer-events: none; display: none;
     }
-    #cross::before, #cross::after { content: ''; position: absolute; background: rgba(255,255,255,0.88); }
+    #cross::before, #cross::after { content: ''; position: absolute; background: rgba(255,255,255,0.92); }
     #cross::before { left: 6px; top: 0; width: 2px; height: 14px; }
     #cross::after { top: 6px; left: 0; height: 2px; width: 14px; }
     #bottom {
       position: fixed; bottom: 12px; left: 50%; transform: translateX(-50%);
-      z-index: 10; width: min(860px, calc(100% - 20px));
+      z-index: 10; width: min(880px, calc(100% - 20px));
       display: flex; flex-direction: column; gap: 7px;
     }
     .hotbar {
       display: flex; gap: 5px; justify-content: center; align-items: center; flex-wrap: wrap;
-      background: rgba(18,22,32,0.8); border: 1px solid rgba(255,255,255,0.2);
-      border-radius: 10px; padding: 6px;
+      background: rgba(18,24,38,0.8); border: 1px solid rgba(255,255,255,0.22);
+      border-radius: 11px; padding: 6px;
     }
     .swatch {
-      width: 26px; height: 26px; border-radius: 6px; border: 2px solid transparent;
+      width: 25px; height: 25px; border-radius: 6px; border: 2px solid transparent;
       cursor: pointer; padding: 0;
     }
-    .swatch.active { border-color: #fff; transform: scale(1.15); }
+    .swatch.active { border-color: #fff; transform: scale(1.16); }
     #colorPick {
-      width: 30px; height: 28px; border: 2px solid rgba(255,255,255,0.45);
+      width: 30px; height: 27px; border: 2px solid rgba(255,255,255,0.5);
       border-radius: 6px; padding: 0; background: none; cursor: pointer;
     }
     #colorPick.active { border-color: #fff; transform: scale(1.12); }
+    #patPick {
+      padding: 4px 6px; border-radius: 7px; border: 1px solid rgba(255,255,255,0.25);
+      background: #232c42; color: #fff; font-size: 12px; cursor: pointer;
+    }
     .modeBtn {
       padding: 4px 10px; border-radius: 7px; border: 1px solid rgba(255,255,255,0.25);
-      background: #283044; color: #fff; font-size: 12px; font-weight: 700; cursor: pointer;
+      background: #28334a; color: #fff; font-size: 12px; font-weight: 700; cursor: pointer;
     }
-    .modeBtn.on { background: #ffd166; color: #121620; border-color: #ffd166; }
+    .modeBtn.on { background: #ffe066; color: #121620; border-color: #ffe066; }
     .miniBtn {
       padding: 2px 7px; font-size: 11px; border-radius: 6px;
-      border: 1px solid rgba(255,255,255,0.22); background: rgba(255,255,255,0.1);
+      border: 1px solid rgba(255,255,255,0.22); background: rgba(255,255,255,0.12);
       color: #fff; cursor: pointer;
     }
     .bar {
-      display: flex; gap: 7px; background: rgba(18,22,32,0.84);
-      border: 1px solid rgba(255,255,255,0.22); border-radius: 11px; padding: 7px;
+      display: flex; gap: 7px; background: rgba(18,24,38,0.84);
+      border: 1px solid rgba(255,255,255,0.24); border-radius: 12px; padding: 7px;
     }
     .bar input {
       flex: 1; min-width: 140px; padding: 9px 11px; border-radius: 8px;
-      border: 1px solid #3c4660; background: #0d111a; color: #fff; font-size: 14px;
+      border: 1px solid #3f4b68; background: #0e1320; color: #fff; font-size: 14px;
     }
     .bar button {
       padding: 9px 13px; border: none; border-radius: 8px;
       font-weight: 800; font-size: 13px; cursor: pointer; white-space: nowrap;
-      color: #101520; background: #5ce1a0;
+      color: #101520; background: #5ef0a8;
     }
-    .bar button.undo { background: #364059; color: #fff; }
+    .bar button.undo { background: #36415c; color: #fff; }
     .bar button:disabled { opacity: 0.45; cursor: not-allowed; }
     #errBox {
       position: fixed; inset: auto 16px 130px 16px; z-index: 99;
@@ -121,7 +125,7 @@
     <div style="font-size:15px;font-weight:800">🧱 AI 方塊世界</div>
     <div>WASD走動・Space跳躍・Shift加速・V視角</div>
     <div>輕按：挖/放・長按/拖曳：轉視角</div>
-    <div id="stat" style="color:#ffd166">方塊數：0</div>
+    <div id="stat" style="color:#ffe066">方塊數：0</div>
   </div>
 
   <div id="aiPanel" class="hud">
@@ -130,7 +134,7 @@
       <button class="miniBtn" id="toggleLogBtn" type="button">收合</button>
     </div>
     <div id="aiLog">
-      <div class="chatMsg ai">我現在看得到每個方塊的座標，也能辨識房子、樹、水池！試著問我「世界裡有哪些東西？」或叫我拆掉／改建房子。</div>
+      <div class="chatMsg ai">試試問我「左前方有什麼？」，或叫我蓋「粉紅圓點小木屋」、「發光星光水晶塔」、「棋盤格地板」！</div>
     </div>
   </div>
 
@@ -146,10 +150,22 @@
     <div class="hotbar" id="hotbar">
       <button class="modeBtn on" id="modeDig">⛏ 挖方塊</button>
       <button class="modeBtn" id="modePlace">🧱 放方塊</button>
-      <input type="color" id="colorPick" value="#ff77aa" title="自訂顏色方塊" />
+      <input type="color" id="colorPick" value="#ff6fa8" title="自訂顏色" />
+      <select id="patPick" title="選擇方塊紋路">
+        <option value="smooth">光滑純色</option>
+        <option value="stripes">斜條紋</option>
+        <option value="hstripes">橫條紋</option>
+        <option value="grid">方格紋</option>
+        <option value="checker">棋盤格</option>
+        <option value="dots">圓點紋</option>
+        <option value="brick">磚紋</option>
+        <option value="wood">木紋</option>
+        <option value="wave">水波紋</option>
+        <option value="sparkle">星光紋</option>
+      </select>
     </div>
     <div class="bar">
-      <input id="aiInput" placeholder="問/加/刪/改都行（例：哪裡是房子？、把房子拆掉、把屋頂換成櫻花粉）" maxlength="140" />
+      <input id="aiInput" placeholder="問/加/刪/改都行（例：蓋條紋糖果屋、把屋頂換成圓點粉色、你看到哪些房子？）" maxlength="140" />
       <button id="buildBtn">✨ AI 執行</button>
       <button id="undoBtn" class="undo">復原 AI</button>
     </div>
@@ -167,36 +183,37 @@
       throw new Error('no THREE');
     }
 
-    // ===== 內建材質 + 統一像素方塊模板 =====
+    // ===== 鮮明光滑色彩盤（無暗沉髒顆粒） =====
     const PALETTE = {
-      grass:    { base: '#5ea843', acc: '#4b8f35', spec: '#76c457' },
-      dirt:     { base: '#865b36', acc: '#6e492a', spec: '#9e6e44' },
-      stone:    { base: '#8b9096', acc: '#72777d', spec: '#a4aab0' },
-      cobble:   { base: '#767b82', acc: '#555a61', spec: '#949aa1' },
-      wood:     { base: '#b88b55', acc: '#946b3b', spec: '#cca06a' },
-      log:      { base: '#6b4a2b', acc: '#4e351e', spec: '#85603c' },
-      leaves:   { base: '#3d823b', acc: '#2b6129', spec: '#529e4e' },
-      brick:    { base: '#a64b3f', acc: '#7d342b', spec: '#c9a69d' },
-      glass:    { base: '#a6e4ff', acc: '#d9f5ff', spec: '#7cc6e8', transparent: true, opacity: 0.48 },
-      sand:     { base: '#e0c98a', acc: '#ccb372', spec: '#f0dda6' },
-      snow:     { base: '#edf4fc', acc: '#d5e4f2', spec: '#ffffff' },
-      water:    { base: '#2c8ae0', acc: '#1f70bd', spec: '#52a7f2', transparent: true, opacity: 0.68, passable: true },
-      gold:     { base: '#f0bd32', acc: '#c99416', spec: '#ffe073' },
-      iron:     { base: '#cfd6de', acc: '#adb5bf', spec: '#e8edf2' },
-      glow:     { base: '#ffe77a', acc: '#ffb838', spec: '#ffffff', emissive: '#ffcf4d' },
-      lava:     { base: '#ff5e1a', acc: '#d4380d', spec: '#ffbe3d', emissive: '#ff4d00', passable: true },
-      ice:      { base: '#96d8ff', acc: '#73c2f5', spec: '#d1efff', transparent: true, opacity: 0.78 },
-      red:      { base: '#d64040', acc: '#b02e2e', spec: '#eb6565' },
-      orange:   { base: '#f08532', acc: '#cc681f', spec: '#ffaa5e' },
-      yellow:   { base: '#f2d03b', acc: '#cfad21', spec: '#ffe66b' },
-      green:    { base: '#49ab52', acc: '#34873c', spec: '#6cc975' },
-      blue:     { base: '#3d74db', acc: '#2857b0', spec: '#6495ed' },
-      purple:   { base: '#8c52d9', acc: '#6b36b3', spec: '#b07ef0' },
-      pink:     { base: '#f280b3', acc: '#d45f93', spec: '#ffa8cf' },
-      white:    { base: '#e8ecf0', acc: '#ccd3db', spec: '#ffffff' },
-      black:    { base: '#2a2e36', acc: '#1a1d22', spec: '#414752' },
-      obsidian: { base: '#2e1f40', acc: '#1a1026', spec: '#523a73' }
+      grass:    { base: '#5cd65c', pat: 'smooth' },
+      dirt:     { base: '#b57b45', pat: 'smooth' },
+      stone:    { base: '#b9c4d0', pat: 'smooth' },
+      cobble:   { base: '#9aa8b8', pat: 'brick' },
+      wood:     { base: '#e0a96d', pat: 'wood' },
+      log:      { base: '#9c6639', pat: 'wood' },
+      leaves:   { base: '#3cd062', pat: 'smooth' },
+      brick:    { base: '#e85d52', pat: 'brick' },
+      glass:    { base: '#9be7ff', pat: 'grid', transparent: true, opacity: 0.44 },
+      sand:     { base: '#ffe082', pat: 'smooth' },
+      snow:     { base: '#f7fbff', pat: 'smooth' },
+      water:    { base: '#29b6ff', pat: 'wave', transparent: true, opacity: 0.68, passable: true },
+      gold:     { base: '#ffd43b', pat: 'sparkle' },
+      iron:     { base: '#e1e8f0', pat: 'smooth' },
+      glow:     { base: '#fff078', pat: 'sparkle', emissive: '#ffdf4d' },
+      lava:     { base: '#ff6d1f', pat: 'wave', emissive: '#ff5200', passable: true },
+      ice:      { base: '#8ce6ff', pat: 'stripes', transparent: true, opacity: 0.76 },
+      red:      { base: '#ff4d5a', pat: 'smooth' },
+      orange:   { base: '#ff9633', pat: 'smooth' },
+      yellow:   { base: '#ffe135', pat: 'smooth' },
+      green:    { base: '#35db72', pat: 'smooth' },
+      blue:     { base: '#3b8aff', pat: 'smooth' },
+      purple:   { base: '#9b63ff', pat: 'smooth' },
+      pink:     { base: '#ff6fb5', pat: 'smooth' },
+      white:    { base: '#f5f8fc', pat: 'smooth' },
+      black:    { base: '#303645', pat: 'smooth' },
+      obsidian: { base: '#50347a', pat: 'sparkle' }
     };
+    const PATTERNS = new Set(['smooth','stripes','hstripes','grid','checker','dots','brick','wood','wave','sparkle']);
     const QUICK_BLOCKS = ['grass','dirt','stone','wood','brick','glass','leaves','sand','snow','water','gold','glow','red','yellow','blue','pink'];
 
     const colorTestCtx = document.createElement('canvas').getContext('2d');
@@ -212,59 +229,145 @@
       return /^#[0-9a-f]{6}$/i.test(out) ? out.toLowerCase() : null;
     }
 
-    function shadeHex(hex, factor) {
-      const r = Math.min(255, Math.max(0, Math.round(parseInt(hex.slice(1, 3), 16) * factor)));
-      const g = Math.min(255, Math.max(0, Math.round(parseInt(hex.slice(3, 5), 16) * factor)));
-      const b = Math.min(255, Math.max(0, Math.round(parseInt(hex.slice(5, 7), 16) * factor)));
+    function shadeHex(hex, amt) {
+      const r = Math.min(255, Math.max(0, Math.round(parseInt(hex.slice(1, 3), 16) + amt)));
+      const g = Math.min(255, Math.max(0, Math.round(parseInt(hex.slice(3, 5), 16) + amt)));
+      const b = Math.min(255, Math.max(0, Math.round(parseInt(hex.slice(5, 7), 16) + amt)));
       return '#' + [r, g, b].map((v) => v.toString(16).padStart(2, '0')).join('');
     }
 
+    // 支援格式：「名稱」「#色碼」「#色碼:紋路」「#色碼:紋路:glow/glass/water/lava」
     function resolveMatConfig(raw) {
-      const clean = String(raw || 'stone').toLowerCase().trim();
-      const parts = clean.split(':');
-      const main = parts[0].trim();
-      const style = parts[1] ? parts[1].trim() : '';
+      const tokens = String(raw || 'stone').toLowerCase().trim().split(':').map((s) => s.trim()).filter(Boolean);
+      const main = tokens[0] || 'stone';
       let cfg;
       if (PALETTE[main]) {
         cfg = { ...PALETTE[main] };
       } else {
         const hex = parseCssColor(main);
-        cfg = hex
-          ? { base: hex, acc: shadeHex(hex, 0.78), spec: shadeHex(hex, 1.2) }
-          : { ...PALETTE.stone };
+        cfg = hex ? { base: hex, pat: 'smooth' } : { ...PALETTE.stone };
       }
-      if (style === 'glow') cfg.emissive = cfg.base;
-      else if (style === 'glass') { cfg.transparent = true; cfg.opacity = 0.5; }
-      else if (style === 'water') { cfg.transparent = true; cfg.opacity = 0.68; cfg.passable = true; }
-      else if (style === 'lava') { cfg.emissive = cfg.base; cfg.passable = true; }
+      for (let i = 1; i < tokens.length; i++) {
+        const tok = tokens[i];
+        if (PATTERNS.has(tok)) cfg.pat = tok;
+        else if (tok === 'glow') cfg.emissive = cfg.base;
+        else if (tok === 'glass') { cfg.transparent = true; cfg.opacity = 0.46; }
+        else if (tok === 'water') { cfg.transparent = true; cfg.opacity = 0.68; cfg.passable = true; }
+        else if (tok === 'lava') { cfg.emissive = cfg.base; cfg.passable = true; }
+      }
+      if (!cfg.pat) cfg.pat = 'smooth';
       return cfg;
     }
 
-    function makeBlockTemplateTex(cfg, seedStr) {
+    // 64x64 光滑鮮明紋路貼圖產生器（零暗沉顆粒）
+    function makeSmoothTex(cfg) {
+      const S = 64;
       const c = document.createElement('canvas');
-      c.width = 16; c.height = 16;
+      c.width = S; c.height = S;
       const ctx = c.getContext('2d');
+      const light = shadeHex(cfg.base, 36);
+      const softLight = shadeHex(cfg.base, 22);
+      const softDark = shadeHex(cfg.base, -22);
+
+      // 光滑純色底
       ctx.fillStyle = cfg.base;
-      ctx.fillRect(0, 0, 16, 16);
-      let s = 2166136261;
-      for (let i = 0; i < seedStr.length; i++) s = Math.imul(s ^ seedStr.charCodeAt(i), 16777619) >>> 0;
-      const rnd = () => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return s / 4294967296; };
-      for (let y = 1; y < 15; y++) {
-        for (let x = 1; x < 15; x++) {
-          const r = rnd();
-          if (r < 0.2) { ctx.fillStyle = cfg.acc; ctx.fillRect(x, y, 1, 1); }
-          else if (r > 0.84) { ctx.fillStyle = cfg.spec; ctx.fillRect(x, y, 1, 1); }
+      ctx.fillRect(0, 0, S, S);
+
+      // 依紋路繪製乾淨俐落的圖樣
+      const p = cfg.pat;
+      if (p === 'stripes') {
+        ctx.strokeStyle = 'rgba(255,255,255,0.34)';
+        ctx.lineWidth = 8;
+        for (let i = -S; i < S * 2; i += 20) {
+          ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i + S, S); ctx.stroke();
+        }
+      } else if (p === 'hstripes') {
+        ctx.fillStyle = 'rgba(255,255,255,0.3)';
+        for (let y = 6; y < S; y += 16) ctx.fillRect(0, y, S, 7);
+      } else if (p === 'grid') {
+        ctx.strokeStyle = 'rgba(255,255,255,0.48)';
+        ctx.lineWidth = 2;
+        for (let i = 16; i < S; i += 16) {
+          ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, S); ctx.stroke();
+          ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(S, i); ctx.stroke();
+        }
+      } else if (p === 'checker') {
+        ctx.fillStyle = softLight;
+        for (let y = 0; y < 4; y++) {
+          for (let x = 0; x < 4; x++) {
+            if ((x + y) % 2 === 0) ctx.fillRect(x * 16, y * 16, 16, 16);
+          }
+        }
+      } else if (p === 'dots') {
+        ctx.fillStyle = 'rgba(255,255,255,0.45)';
+        for (let y = 10; y < S; y += 22) {
+          for (let x = 10; x < S; x += 22) {
+            ctx.beginPath(); ctx.arc(x + ((y / 22) % 2 === 1 ? 6 : 0), y, 5, 0, Math.PI * 2); ctx.fill();
+          }
+        }
+      } else if (p === 'brick') {
+        ctx.strokeStyle = 'rgba(255,255,255,0.42)';
+        ctx.lineWidth = 2.5;
+        for (let row = 0; row < 4; row++) {
+          const y = row * 16;
+          ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(S, y); ctx.stroke();
+          const off = (row % 2) * 16;
+          for (let x = off; x < S; x += 32) {
+            ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, y + 16); ctx.stroke();
+          }
+        }
+      } else if (p === 'wood') {
+        ctx.strokeStyle = softLight;
+        ctx.lineWidth = 3;
+        for (let y = 8; y < S; y += 14) {
+          ctx.beginPath();
+          ctx.moveTo(0, y);
+          ctx.bezierCurveTo(20, y - 4, 44, y + 4, S, y);
+          ctx.stroke();
+        }
+        ctx.strokeStyle = softDark;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.moveTo(0, 32); ctx.lineTo(S, 32); ctx.stroke();
+      } else if (p === 'wave') {
+        ctx.strokeStyle = 'rgba(255,255,255,0.48)';
+        ctx.lineWidth = 3;
+        for (let y = 12; y < S; y += 18) {
+          ctx.beginPath();
+          for (let x = 0; x <= S; x += 4) {
+            const wy = y + Math.sin((x / S) * Math.PI * 2) * 4;
+            if (x === 0) ctx.moveTo(x, wy); else ctx.lineTo(x, wy);
+          }
+          ctx.stroke();
+        }
+      } else if (p === 'sparkle') {
+        const stars = [[16,18,7],[46,16,5],[32,42,8],[14,48,4],[50,48,4]];
+        ctx.fillStyle = 'rgba(255,255,255,0.72)';
+        for (const [sx, sy, r] of stars) {
+          ctx.beginPath();
+          ctx.moveTo(sx, sy - r);
+          ctx.quadraticCurveTo(sx, sy, sx + r, sy);
+          ctx.quadraticCurveTo(sx, sy, sx, sy + r);
+          ctx.quadraticCurveTo(sx, sy, sx - r, sy);
+          ctx.quadraticCurveTo(sx, sy, sx, sy - r);
+          ctx.fill();
         }
       }
-      ctx.globalAlpha = 0.35;
-      ctx.fillStyle = cfg.spec;
-      ctx.fillRect(0, 0, 16, 1); ctx.fillRect(0, 0, 1, 16);
-      ctx.fillStyle = cfg.acc;
-      ctx.fillRect(0, 15, 16, 1); ctx.fillRect(15, 0, 1, 16);
-      ctx.globalAlpha = 1;
+
+      // 乾淨柔和的高光邊框（區分相鄰方塊但不顯髒暗）
+      ctx.strokeStyle = 'rgba(255,255,255,0.28)';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(1, 1, S - 2, S - 2);
+
+      // 非常淡的亮面光澤
+      const grad = ctx.createLinearGradient(0, 0, 0, S);
+      grad.addColorStop(0, 'rgba(255,255,255,0.12)');
+      grad.addColorStop(1, 'rgba(255,255,255,0.0)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, S, S);
+
       const tex = new THREE.CanvasTexture(c);
-      tex.magFilter = THREE.NearestFilter;
-      tex.minFilter = THREE.NearestFilter;
+      tex.magFilter = THREE.LinearFilter;
+      tex.minFilter = THREE.LinearMipmapLinearFilter;
       tex.colorSpace = THREE.SRGBColorSpace;
       return tex;
     }
@@ -275,11 +378,12 @@
       if (matCache.has(key)) return matCache.get(key);
       const cfg = resolveMatConfig(key);
       const m = new THREE.MeshStandardMaterial({
-        map: makeBlockTemplateTex(cfg, key),
-        roughness: cfg.transparent ? 0.24 : 0.88,
+        map: makeSmoothTex(cfg),
+        roughness: cfg.transparent ? 0.16 : 0.34,
+        metalness: 0.04,
         transparent: Boolean(cfg.transparent),
         opacity: cfg.opacity || 1,
-        ...(cfg.emissive ? { emissive: cfg.emissive, emissiveIntensity: 0.72 } : {})
+        ...(cfg.emissive ? { emissive: cfg.emissive, emissiveIntensity: 0.65 } : {})
       });
       matCache.set(key, m);
       return m;
@@ -291,35 +395,35 @@
       return !t || t === 'air' || t === 'none' || t === 'empty' || t === 'delete';
     }
 
-    // ===== Three.js 場景 =====
+    // ===== Three.js 場景（明亮鮮明打光） =====
     const renderer = new THREE.WebGLRenderer({ canvas: $('scene'), antialias: true });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(window.innerWidth, window.innerHeight);
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color('#78b7ff');
-    scene.fog = new THREE.Fog('#78b7ff', 48, 125);
+    scene.background = new THREE.Color('#6cc4ff');
+    scene.fog = new THREE.Fog('#6cc4ff', 52, 130);
 
     const camera = new THREE.PerspectiveCamera(65, window.innerWidth / window.innerHeight, 0.1, 220);
-    scene.add(new THREE.HemisphereLight('#ffffff', '#526b42', 1.05));
-    const sun = new THREE.DirectionalLight('#fff5db', 1.15);
-    sun.position.set(30, 50, 25);
+    scene.add(new THREE.HemisphereLight('#ffffff', '#c5e3ff', 1.2));
+    const sun = new THREE.DirectionalLight('#fffef8', 1.05);
+    sun.position.set(32, 52, 26);
     scene.add(sun);
     scene.add(sun.target);
 
-    const cloudMat = new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.82 });
+    const cloudMat = new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.88 });
     for (let i = 0; i < 16; i++) {
       const cl = new THREE.Mesh(new THREE.BoxGeometry(6 + (i % 4) * 3, 1.4, 4 + (i % 3) * 2), cloudMat);
       cl.position.set((Math.random() - 0.5) * 110, 28 + (i % 3) * 3, (Math.random() - 0.5) * 110);
       scene.add(cl);
     }
 
-    const groundTex = makeBlockTemplateTex(PALETTE.grass, 'ground-grass');
+    const groundTex = makeSmoothTex({ base: '#63dc63', pat: 'checker' });
     groundTex.wrapS = groundTex.wrapT = THREE.RepeatWrapping;
-    groundTex.repeat.set(96, 96);
+    groundTex.repeat.set(48, 48);
     const groundMesh = new THREE.Mesh(
       new THREE.PlaneGeometry(96, 96),
-      new THREE.MeshStandardMaterial({ map: groundTex, roughness: 0.96 })
+      new THREE.MeshStandardMaterial({ map: groundTex, roughness: 0.62 })
     );
     groundMesh.rotation.x = -Math.PI / 2;
     groundMesh.position.y = 0;
@@ -333,7 +437,7 @@
     const blocks = new Map();
     const bkey = (x, y, z) => `${x},${y},${z}`;
     const undoStack = [];
-    const landmarks = []; // 記住 AI 曾經命名並建造過的物件範圍
+    const landmarks = [];
 
     function setBlock(x, y, z, type, record = null, stats = null, bounds = null) {
       x = Math.round(x); y = Math.round(y); z = Math.round(z);
@@ -369,7 +473,6 @@
 
     function updateStat() { $('stat').textContent = `方塊數：${blocks.size}`; }
 
-    // 全部使用「固定世界座標 (x, y, z)」
     function applyOp(op, rec, budget, stats, bounds) {
       const kind = String(op.op || 'box').toLowerCase();
       const rawT = op.t !== undefined ? op.t : op.type;
@@ -490,6 +593,7 @@
       undoStack.length = 0;
       landmarks.length = 0;
       const starterOps = [
+        // 鮮明光滑小木屋（門朝南 +z）
         { op: 'hollow', x1: -7, y1: 0, z1: -9, x2: -1, y2: 3, z2: -3, t: 'wood' },
         { op: 'box',    x1: -7, y1: 0, z1: -9, x2: -1, y2: 0, z2: -3, t: 'cobble' },
         { op: 'clear',  x1: -4, y1: 1, z1: -3, x2: -4, y2: 2, z2: -3 },
@@ -498,16 +602,20 @@
         { op: 'set',    x: -4, y: 1, z: -7, t: 'glow' },
         { op: 'box',    x1: -8, y1: 4, z1: -10, x2: 0, y2: 4, z2: -2, t: 'brick' },
         { op: 'box',    x1: -7, y1: 5, z1: -9, x2: -1, y2: 5, z2: -3, t: 'brick' },
+        // 石階
         { op: 'set', x: 1, y: 0, z: -4, t: 'stone' },
         { op: 'box', x1: 1, y1: 0, z1: -5, x2: 1, y2: 1, z2: -5, t: 'stone' },
         { op: 'box', x1: 1, y1: 0, z1: -6, x2: 1, y2: 2, z2: -6, t: 'stone' },
         { op: 'box', x1: 1, y1: 0, z1: -7, x2: 1, y2: 3, z2: -7, t: 'stone' },
+        // 小水池
         { op: 'box', x1: 4, y1: 0, z1: -7, x2: 9, y2: 0, z2: -2, t: 'sand' },
         { op: 'box', x1: 5, y1: 0, z1: -6, x2: 8, y2: 0, z2: -3, t: 'water' },
+        // 鮮明方塊樹
         { op: 'line', x1: -12, y1: 0, z1: -4, x2: -12, y2: 4, z2: -4, t: 'log' },
         { op: 'sphere', x: -12, y: 5, z: -4, r: 2, t: 'leaves' },
         { op: 'line', x1: 12, y1: 0, z1: -5, x2: 12, y2: 4, z2: -5, t: 'log' },
         { op: 'sphere', x: 12, y: 5, z: -5, r: 2, t: 'leaves' },
+        // 黃金星光柱
         { op: 'box', x1: 4, y1: 0, z1: 3, x2: 4, y2: 3, z2: 3, t: 'gold' }
       ];
       applyOpsList(starterOps, false);
@@ -517,12 +625,12 @@
     // ===== 主角 =====
     const player = new THREE.Group();
     const pPart = (w, h, d, col, y) => {
-      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshStandardMaterial({ color: col }));
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshStandardMaterial({ color: col, roughness: 0.35 }));
       m.position.y = y; player.add(m); return m;
     };
-    pPart(0.5, 0.7, 0.3, '#2c5ca8', 0.35);
-    pPart(0.56, 0.65, 0.34, '#3ab5a5', 1.02);
-    pPart(0.48, 0.48, 0.48, '#f0c4a0', 1.6);
+    pPart(0.5, 0.7, 0.3, '#2d72ff', 0.35);
+    pPart(0.56, 0.65, 0.34, '#2ce6c3', 1.02);
+    pPart(0.48, 0.48, 0.48, '#ffd4b2', 1.6);
     player.position.set(0, 0, 4);
     scene.add(player);
 
@@ -552,12 +660,15 @@
       };
       $('hotbar').appendChild(btn);
     });
-    const pickCustomColor = () => {
-      selBlock = $('colorPick').value; mode = 'place'; refreshMode(); clearActiveSwatches();
+    const pickCustom = () => {
+      const pat = $('patPick').value;
+      selBlock = pat === 'smooth' ? $('colorPick').value : `${$('colorPick').value}:${pat}`;
+      mode = 'place'; refreshMode(); clearActiveSwatches();
       $('colorPick').classList.add('active');
     };
-    $('colorPick').addEventListener('input', pickCustomColor);
-    $('colorPick').addEventListener('click', pickCustomColor);
+    $('colorPick').addEventListener('input', pickCustom);
+    $('colorPick').addEventListener('click', pickCustom);
+    $('patPick').addEventListener('change', pickCustom);
 
     function refreshMode() {
       $('modeDig').classList.toggle('on', mode === 'dig');
@@ -614,7 +725,7 @@
     // ===== 鍵盤 & 滑鼠 =====
     const keys = {};
     window.addEventListener('keydown', (e) => {
-      if (document.activeElement && document.activeElement.tagName === 'INPUT') return;
+      if (document.activeElement && (document.activeElement.tagName === 'INPUT' || document.activeElement.tagName === 'SELECT')) return;
       if (e.code === 'Space') e.preventDefault();
       if (e.code === 'KeyV') toggleCam();
       keys[e.code] = true;
@@ -703,8 +814,19 @@
       renderer.setSize(window.innerWidth, window.innerHeight);
     });
 
-    // ===== 3D 結構分群辨識（自動找出房子/樹木/水池/階梯/柱子） + 每一格方塊座標 =====
-    function detectStructures() {
+    // ===== 3D 結構分群辨識 + 相對人話方位 + 門朝向偵測 =====
+    function relativeDirText(cx, cz, px, pz, fx, fz) {
+      const rx = -fz, rz = fx;
+      const vx = cx - px, vz = cz - pz;
+      const fwd = Math.round(vx * fx + vz * fz);
+      const rgt = Math.round(vx * rx + vz * rz);
+      const parts = [];
+      if (Math.abs(fwd) >= 1) parts.push(fwd > 0 ? `前方${fwd}格` : `後方${-fwd}格`);
+      if (Math.abs(rgt) >= 1) parts.push(rgt > 0 ? `偏右${rgt}格` : `偏左${-rgt}格`);
+      return parts.length ? parts.join('・') : '腳下附近';
+    }
+
+    function detectStructures(px, pz, fx, fz) {
       const visited = new Set();
       const clusters = [];
       const DIRS = [[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]];
@@ -727,14 +849,10 @@
           if (cur.z < info.z1) info.z1 = cur.z; if (cur.z > info.z2) info.z2 = cur.z;
           for (const [dx, dy, dz] of DIRS) {
             const nk = bkey(cur.x + dx, cur.y + dy, cur.z + dz);
-            if (!visited.has(nk) && blocks.has(nk)) {
-              visited.add(nk);
-              stack.push(blocks.get(nk));
-            }
+            if (!visited.has(nk) && blocks.has(nk)) { visited.add(nk); stack.push(blocks.get(nk)); }
           }
         }
         const w = info.x2 - info.x1 + 1, h = info.y2 - info.y1 + 1, d = info.z2 - info.z1 + 1;
-        // 判斷內部是否有空心空間（房子特徵）
         let hasInterior = false;
         if (w >= 3 && h >= 3 && d >= 3) {
           outer: for (let x = info.x1 + 1; x <= info.x2 - 1; x++) {
@@ -747,70 +865,69 @@
         }
         const m = info.mats;
         let label = '結構';
+        let doorNote = '';
         if ((m.water || m.lava) && h <= 2) label = m.lava ? '岩漿池' : '水池';
         else if ((m.log || m.wood) && m.leaves) label = '樹木';
-        else if (hasInterior && h >= 3 && (m.wood || m.brick || m.stone || m.cobble || m.glass || m.glow)) label = '房子/建築(中空可進入)';
-        else if (m.glass && h >= 3) label = '玻璃建築';
+        else if (hasInterior && h >= 3 && (m.wood || m.brick || m.stone || m.cobble || m.glass || m.glow)) {
+          label = '房子/建築(中空可進)';
+          // 偵測哪一面牆 y=1 有門洞
+          const doors = [];
+          const mx = Math.round((info.x1 + info.x2) / 2), mz = Math.round((info.z1 + info.z2) / 2);
+          if (!info.set.has(bkey(mx, info.y1 + 1, info.z2))) doors.push('南(+z)');
+          if (!info.set.has(bkey(mx, info.y1 + 1, info.z1))) doors.push('北(-z)');
+          if (!info.set.has(bkey(info.x2, info.y1 + 1, mz))) doors.push('東(+x)');
+          if (!info.set.has(bkey(info.x1, info.y1 + 1, mz))) doors.push('西(-x)');
+          if (doors.length) doorNote = ` 門朝${doors.join('/')}`;
+        } else if (m.glass && h >= 3) label = '玻璃建築';
         else if (w <= 2 && d <= 2 && h >= 2) label = '柱子/塔';
         else if (h >= 2 && (m.stone || m.cobble) && !m.wood && !m.brick) label = '石階/石堆';
 
-        // 檢查是否符合 AI 自己曾記下的地標
         for (const lm of landmarks) {
-          const overlap = info.x1 <= lm.x2 && info.x2 >= lm.x1 && info.y1 <= lm.y2 && info.y2 >= lm.y1 && info.z1 <= lm.z2 && info.z2 >= lm.z1;
-          if (overlap) label = `${label}・${lm.name}`;
+          if (info.x1 <= lm.x2 && info.x2 >= lm.x1 && info.y1 <= lm.y2 && info.y2 >= lm.y1 && info.z1 <= lm.z2 && info.z2 >= lm.z1) {
+            label = `${label}・${lm.name}`;
+          }
         }
 
-        const matSummary = Object.entries(m)
-          .sort((a, b) => b[1] - a[1])
-          .map(([t, c]) => `${t}:${c}`)
-          .join(',');
-
-        clusters.push({ label, count: info.count, x1: info.x1, x2: info.x2, y1: info.y1, y2: info.y2, z1: info.z1, z2: info.z2, matSummary });
+        const rel = relativeDirText((info.x1 + info.x2) / 2, (info.z1 + info.z2) / 2, px, pz, fx, fz);
+        const matSummary = Object.entries(m).sort((a, b) => b[1] - a[1]).map(([t, c]) => `${t}:${c}`).join(',');
+        clusters.push({ label: label + doorNote, rel, count: info.count, x1: info.x1, x2: info.x2, y1: info.y1, y2: info.y2, z1: info.z1, z2: info.z2, matSummary });
       });
 
       return clusters.sort((a, b) => b.count - a.count);
     }
 
-    function buildWorldReport(px, py, pz) {
+    function buildWorldReport(px, py, pz, fx, fz) {
       if (blocks.size === 0) return '目前世界是平坦空地，沒有任何方塊。';
-
-      const clusters = detectStructures();
+      const clusters = detectStructures(px, pz, fx, fz);
       const structLines = clusters.slice(0, 20).map((c, idx) =>
-        `#${idx + 1} [${c.label}] ${c.count}格 | 範圍 x=${c.x1}..${c.x2}, y=${c.y1}..${c.y2}, z=${c.z1}..${c.z2} | 材質(${c.matSummary})`
+        `#${idx + 1} [${c.label}]（在玩家${c.rel}）${c.count}格 | x=${c.x1}..${c.x2}, y=${c.y1}..${c.y2}, z=${c.z1}..${c.z2} | 材質(${c.matSummary})`
       ).join('\n');
 
-      // 整理每個方塊精確座標（超過 500 顆時優先送離玩家最近的 500 顆）
       const MAX_LIST = 500;
       const arr = [...blocks.values()];
       if (arr.length > MAX_LIST) {
-        arr.sort((a, b) =>
-          Math.hypot(a.x - px, a.y - py, a.z - pz) - Math.hypot(b.x - px, b.y - py, b.z - pz)
-        );
+        arr.sort((a, b) => Math.hypot(a.x - px, a.y - py, a.z - pz) - Math.hypot(b.x - px, b.y - py, b.z - pz));
       }
       const shown = arr.slice(0, MAX_LIST)
         .sort((a, b) => (a.y - b.y) || (a.z - b.z) || (a.x - b.x))
         .map((b) => `${b.x},${b.y},${b.z}:${b.type}`);
-
       const lines = [];
       for (let i = 0; i < shown.length; i += 8) lines.push(shown.slice(i, i + 8).join(' '));
-
       const note = arr.length > MAX_LIST
-        ? `（共有 ${arr.length} 格，以下列出離玩家最近的 ${MAX_LIST} 格完整座標）`
-        : `（以下列出全部 ${arr.length} 格完整座標）`;
+        ? `（共 ${arr.length} 格，列出離玩家最近的 ${MAX_LIST} 格）`
+        : `（全部 ${arr.length} 格完整座標）`;
 
       return [
-        `【世界結構自動辨識（共 ${clusters.length} 個獨立物件）】`,
+        `【世界結構自動辨識（共 ${clusters.length} 個物件）】`,
         structLines,
         `【方塊座標清單 x,y,z:材質】${note}`,
         lines.join('\n')
       ].join('\n');
     }
 
-    // ===== 嚴格只抓取 say 欄位（完全不輸出程式碼或其他雜字） =====
     function extractJsonAndSay(raw) {
       const cleaned = String(raw || '').replace(/```json\s*/gi, '').replace(/```/g, '');
-      const s = cleaned.indexOf('{');
-      const e = cleaned.lastIndexOf('}');
+      const s = cleaned.indexOf('{'), e = cleaned.lastIndexOf('}');
       let plan = null;
       if (s !== -1 && e > s) {
         try { plan = JSON.parse(cleaned.slice(s, e + 1)); } catch {}
@@ -827,14 +944,14 @@
       return { plan, say };
     }
 
-    // ===== AI 執行（固定世界座標，只顯示 say） =====
+    // ===== AI 執行（固定世界座標，只讀 say） =====
     $('buildBtn').onclick = async () => {
       const wish = $('aiInput').value.trim();
-      if (!wish) { toast('輸入想問的話，或叫 AI 加/刪/改方塊！'); return; }
+      if (!wish) { toast('輸入想問的話，或叫 AI 建造／拆除／改紋路！'); return; }
       $('aiInput').value = '';
       $('buildBtn').disabled = true;
       addChatLog('user', wish);
-      toast('⏳ AI 正在辨識世界並思考...', 0);
+      toast('⏳ AI 正在觀察世界並思考...', 0);
 
       const px = Math.round(player.position.x);
       const py = Math.max(0, Math.floor(player.position.y));
@@ -846,27 +963,31 @@
         ? (fx > 0 ? '東(+x)' : '西(-x)')
         : (fz > 0 ? '南(+z)' : '北(-z)');
 
-      const worldReport = buildWorldReport(px, py, pz);
+      const worldReport = buildWorldReport(px, py, pz, fx, fz);
 
       const prompt = [
-        '你是 Minecraft 方塊世界的 AI 夥伴兼建築師。',
-        '請「只輸出一個合法 JSON 物件」，不要加 Markdown 或任何多餘文字：',
-        '{"say":"用繁體中文回答玩家","name":"簡短物件名稱(例如:櫻花樹)","ops":[...]}',
-        '若只是純聊天或問你看到了什麼，請回傳 "ops": []。',
-        '【座標規則】所有指令與下方清單皆使用「固定世界座標 (x, y, z)」，地面 y=0，範圍 x,z 在 -47..47。',
-        `玩家目前站在 (${px}, ${py}, ${pz})，面向「${lookDir}」，面前空地參考點為 (${frontX}, ${py}, ${frontZ})。`,
-        '【材質 t 規則】',
-        '- 預設名稱：grass,dirt,stone,cobble,wood,log,leaves,brick,glass,sand,snow,water,gold,iron,glow,lava,ice,red,orange,yellow,green,blue,purple,pink,white,black,obsidian,air(刪除)',
-        '- 沒有適合的名稱就自己做 #RRGGBB 六碼色票（可加 :glow / :glass / :water 後綴，例如 "#ffb7d5" 或 "#44ffbb:glow"）。',
+        '你是 Minecraft 光滑鮮明方塊世界的 AI 夥伴兼建築師。',
+        '請「只輸出一個合法 JSON 物件」，勿加 Markdown 或多餘文字：',
+        '{"say":"用繁體中文回答玩家","name":"簡短物件名稱","ops":[...]}',
+        '純聊天或回答觀察問題時回傳 "ops": []。',
+        '【座標】全部使用固定世界座標 (x,y,z)，地面 y=0，x,z 在 -47..47。',
+        `玩家站在 (${px}, ${py}, ${pz})，面向「${lookDir}」，面前空地參考點 (${frontX}, ${py}, ${frontZ})。`,
+        '【材質 t、自訂鮮明顏色與紋路規則】',
+        '- 預設鮮明材質：grass,dirt,stone,cobble,wood,log,leaves,brick,glass,sand,snow,water,gold,iron,glow,lava,ice,red,orange,yellow,green,blue,purple,pink,white,black,obsidian,air(刪除)',
+        '- 沒有適合的名稱就自己做明亮鮮豔的 #RRGGBB 六碼色票！',
+        '- 可在任何材質或 #色碼 後用冒號加上「紋路」與「質感」：',
+        '  紋路：:smooth(純光滑), :stripes(斜條紋), :hstripes(橫條紋), :grid(方格), :checker(棋盤格), :dots(圓點), :brick(磚紋), :wood(木紋), :wave(水波), :sparkle(星光)',
+        '  質感：:glow(發光), :glass(半透明玻璃), :water(透明可穿過水流), :lava(發光可穿過岩漿)',
+        '  範例："#ff6fb5:dots"、"#3bd9ff:wave:glass"、"#ffe066:sparkle:glow"、"white:checker"',
         '【可用指令 op（最多 28 個）】',
-        '  {"op":"box","x1":-2,"y1":0,"z1":-2,"x2":2,"y2":2,"z2":2,"t":"#ffb7d5"}',
+        '  {"op":"box","x1":-2,"y1":0,"z1":-2,"x2":2,"y2":2,"z2":2,"t":"#ff6fb5:dots"}',
         '  {"op":"hollow","x1":-3,"y1":0,"z1":-3,"x2":3,"y2":3,"z2":3,"t":"wood"}',
-        '  {"op":"sphere","x":0,"y":4,"z":0,"r":2,"t":"leaves"}',
-        '  {"op":"line","x1":0,"y1":0,"z1":0,"x2":0,"y2":5,"z2":0,"t":"#ffd166:glow"}',
-        '  {"op":"set","x":0,"y":2,"z":0,"t":"air"}  (新增或刪 1 格)',
-        '  {"op":"clear","x1":-8,"y1":0,"z1":-10,"x2":0,"y2":5,"z2":-2}  (可加 "t":"wood" 只刪該材質)',
-        '  {"op":"clear_mat","t":"water"}  (刪除全地圖該材質或色碼)',
-        '  {"op":"replace","from":"brick","to":"#fff1d0","x1":-8,"y1":0,"z1":-10,"x2":0,"y2":5,"z2":-2}  (x1..z2可省略改全圖；to:"air"等於刪除)',
+        '  {"op":"sphere","x":0,"y":4,"z":0,"r":2,"t":"#ff99cc:sparkle"}',
+        '  {"op":"line","x1":0,"y1":0,"z1":0,"x2":0,"y2":5,"z2":0,"t":"#ffe066:glow"}',
+        '  {"op":"set","x":0,"y":2,"z":0,"t":"air"}',
+        '  {"op":"clear","x1":-8,"y1":0,"z1":-10,"x2":0,"y2":5,"z2":-2}  (可加 "t":"wood")',
+        '  {"op":"clear_mat","t":"water"}',
+        '  {"op":"replace","from":"brick","to":"#ff99cc:dots","x1":-8,"y1":0,"z1":-10,"x2":0,"y2":5,"z2":-2}  (x1..z2可省改全圖；to:"air"刪除)',
         worldReport,
         `玩家訊息：「${wish}」`
       ].join('\n');
@@ -889,7 +1010,6 @@
         } else {
           toast('💬 AI 已回覆');
         }
-        // 只顯示 say 的內容（沒有 say 時不顯示任何程式碼）
         addChatLog('ai', say || '（AI 未提供 say 回覆）', meta);
       } catch (err) {
         addChatLog('ai', '執行失敗：' + err.message);
