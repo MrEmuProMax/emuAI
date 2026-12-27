@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>AI 方塊世界 — 可建造、可拆除、可替換</title>
+  <title>AI 方塊世界 — 自訂顏色模板版</title>
   <style>
     * { box-sizing: border-box; }
     html, body {
@@ -39,19 +39,24 @@
     #cross::after { top: 6px; left: 0; height: 2px; width: 14px; }
     #bottom {
       position: fixed; bottom: 12px; left: 50%; transform: translateX(-50%);
-      z-index: 10; width: min(840px, calc(100% - 20px));
+      z-index: 10; width: min(860px, calc(100% - 20px));
       display: flex; flex-direction: column; gap: 7px;
     }
     .hotbar {
-      display: flex; gap: 5px; justify-content: center; flex-wrap: wrap;
+      display: flex; gap: 5px; justify-content: center; align-items: center; flex-wrap: wrap;
       background: rgba(18,22,32,0.8); border: 1px solid rgba(255,255,255,0.2);
       border-radius: 10px; padding: 6px;
     }
     .swatch {
-      width: 28px; height: 28px; border-radius: 6px; border: 2px solid transparent;
+      width: 26px; height: 26px; border-radius: 6px; border: 2px solid transparent;
       cursor: pointer; padding: 0;
     }
     .swatch.active { border-color: #fff; transform: scale(1.15); }
+    #colorPick {
+      width: 30px; height: 28px; border: 2px solid rgba(255,255,255,0.45);
+      border-radius: 6px; padding: 0; background: none; cursor: pointer;
+    }
+    #colorPick.active { border-color: #fff; transform: scale(1.12); }
     .modeBtn {
       padding: 4px 10px; border-radius: 7px; border: 1px solid rgba(255,255,255,0.25);
       background: #283044; color: #fff; font-size: 12px; font-weight: 700; cursor: pointer;
@@ -103,9 +108,10 @@
     <div class="hotbar" id="hotbar">
       <button class="modeBtn on" id="modeDig">⛏ 挖方塊</button>
       <button class="modeBtn" id="modePlace">🧱 放方塊</button>
+      <input type="color" id="colorPick" value="#ff77aa" title="自訂顏色方塊" />
     </div>
     <div class="bar">
-      <input id="aiInput" placeholder="加/刪/改都能講（例：在水池搭木橋、把水抽乾、把紅磚換成黃金、拆掉木屋）" maxlength="120" />
+      <input id="aiInput" placeholder="加/刪/改都行（例：櫻花樹、湖綠色溫泉、把紅磚換成靛藍色、拆掉木屋）" maxlength="120" />
       <button id="buildBtn">✨ AI 執行</button>
       <button id="undoBtn" class="undo">復原 AI</button>
     </div>
@@ -123,7 +129,7 @@
       throw new Error('no THREE');
     }
 
-    // ===== 像素貼圖產生器 =====
+    // ===== 內建材質 + 統一像素方塊模板（支援任意自訂顏色與質感後綴） =====
     const PALETTE = {
       grass:    { base: '#5ea843', acc: '#4b8f35', spec: '#76c457' },
       dirt:     { base: '#865b36', acc: '#6e492a', spec: '#9e6e44' },
@@ -155,24 +161,100 @@
     };
     const QUICK_BLOCKS = ['grass','dirt','stone','wood','brick','glass','leaves','sand','snow','water','gold','glow','red','yellow','blue','pink'];
 
-    function makePixelTex(cfg, seed = 1) {
+    // 用瀏覽器解析任意色碼 / 標準英文顏色名（支援 #rgb, #rrggbb, coral, teal...）
+    const colorTestCtx = document.createElement('canvas').getContext('2d');
+    function parseCssColor(str) {
+      if (!str) return null;
+      const s = str.trim().toLowerCase();
+      if (/^#[0-9a-f]{6}$/.test(s)) return s;
+      if (/^#[0-9a-f]{3}$/.test(s)) {
+        return '#' + s[1] + s[1] + s[2] + s[2] + s[3] + s[3];
+      }
+      colorTestCtx.fillStyle = '#010203';
+      colorTestCtx.fillStyle = s;
+      const out = colorTestCtx.fillStyle;
+      if (out === '#010203' && s !== '#010203') return null;
+      return /^#[0-9a-f]{6}$/i.test(out) ? out.toLowerCase() : null;
+    }
+
+    function shadeHex(hex, factor) {
+      const r = Math.min(255, Math.max(0, Math.round(parseInt(hex.slice(1, 3), 16) * factor)));
+      const g = Math.min(255, Math.max(0, Math.round(parseInt(hex.slice(3, 5), 16) * factor)));
+      const b = Math.min(255, Math.max(0, Math.round(parseInt(hex.slice(5, 7), 16) * factor)));
+      return '#' + [r, g, b].map((v) => v.toString(16).padStart(2, '0')).join('');
+    }
+
+    // 統一解析材質規格（支援「名稱」、「#色碼」或「#色碼:glow / :glass / :water」）
+    function resolveMatConfig(raw) {
+      const clean = String(raw || 'stone').toLowerCase().trim();
+      const parts = clean.split(':');
+      const main = parts[0].trim();
+      const style = parts[1] ? parts[1].trim() : '';
+
+      let cfg;
+      if (PALETTE[main]) {
+        cfg = { ...PALETTE[main] };
+      } else {
+        const hex = parseCssColor(main);
+        if (hex) {
+          cfg = {
+            base: hex,
+            acc: shadeHex(hex, 0.78),
+            spec: shadeHex(hex, 1.2)
+          };
+        } else {
+          cfg = { ...PALETTE.stone };
+        }
+      }
+
+      if (style === 'glow') {
+        cfg.emissive = cfg.base;
+      } else if (style === 'glass') {
+        cfg.transparent = true;
+        cfg.opacity = 0.5;
+      } else if (style === 'water') {
+        cfg.transparent = true;
+        cfg.opacity = 0.68;
+        cfg.passable = true;
+      } else if (style === 'lava') {
+        cfg.emissive = cfg.base;
+        cfg.passable = true;
+      }
+      return cfg;
+    }
+
+    // 統一 16x16 方塊像素模板（內建名稱與自訂顏色都用同一套質感）
+    function makeBlockTemplateTex(cfg, seedStr) {
       const c = document.createElement('canvas');
       c.width = 16; c.height = 16;
       const ctx = c.getContext('2d');
       ctx.fillStyle = cfg.base;
       ctx.fillRect(0, 0, 16, 16);
-      let s = seed * 9301 + 49297;
-      const rnd = () => { s = (s * 9301 + 49297) % 233280; return s / 233280; };
-      for (let y = 0; y < 16; y++) {
-        for (let x = 0; x < 16; x++) {
+
+      let s = 2166136261;
+      for (let i = 0; i < seedStr.length; i++) {
+        s = Math.imul(s ^ seedStr.charCodeAt(i), 16777619) >>> 0;
+      }
+      const rnd = () => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return s / 4294967296; };
+
+      // 內部像素顆粒陰影與亮點
+      for (let y = 1; y < 15; y++) {
+        for (let x = 1; x < 15; x++) {
           const r = rnd();
-          if (r < 0.18) { ctx.fillStyle = cfg.acc; ctx.fillRect(x, y, 1, 1); }
-          else if (r > 0.86) { ctx.fillStyle = cfg.spec; ctx.fillRect(x, y, 1, 1); }
+          if (r < 0.2) { ctx.fillStyle = cfg.acc; ctx.fillRect(x, y, 1, 1); }
+          else if (r > 0.84) { ctx.fillStyle = cfg.spec; ctx.fillRect(x, y, 1, 1); }
         }
       }
-      ctx.strokeStyle = cfg.acc;
+      // 統一立體斜角邊框（左上微亮、右下微暗）
       ctx.globalAlpha = 0.35;
-      ctx.strokeRect(0.5, 0.5, 15, 15);
+      ctx.fillStyle = cfg.spec;
+      ctx.fillRect(0, 0, 16, 1);
+      ctx.fillRect(0, 0, 1, 16);
+      ctx.fillStyle = cfg.acc;
+      ctx.fillRect(0, 15, 16, 1);
+      ctx.fillRect(15, 0, 1, 16);
+      ctx.globalAlpha = 1;
+
       const tex = new THREE.CanvasTexture(c);
       tex.magFilter = THREE.NearestFilter;
       tex.minFilter = THREE.NearestFilter;
@@ -184,25 +266,20 @@
     function getMat(type) {
       const key = String(type || 'stone').toLowerCase().trim();
       if (matCache.has(key)) return matCache.get(key);
-      let cfg = PALETTE[key];
-      if (!cfg) {
-        if (/^#[0-9a-f]{6}$/i.test(key)) cfg = { base: key, acc: key, spec: '#ffffff' };
-        else cfg = PALETTE.stone;
-      }
+      const cfg = resolveMatConfig(key);
       const m = new THREE.MeshStandardMaterial({
-        map: makePixelTex(cfg, key.length + key.charCodeAt(0)),
-        roughness: cfg.transparent ? 0.25 : 0.88,
+        map: makeBlockTemplateTex(cfg, key),
+        roughness: cfg.transparent ? 0.24 : 0.88,
         transparent: Boolean(cfg.transparent),
         opacity: cfg.opacity || 1,
-        ...(cfg.emissive ? { emissive: cfg.emissive, emissiveIntensity: 0.7 } : {})
+        ...(cfg.emissive ? { emissive: cfg.emissive, emissiveIntensity: 0.72 } : {})
       });
       matCache.set(key, m);
       return m;
     }
 
     function isPassable(type) {
-      const cfg = PALETTE[String(type || '').toLowerCase()];
-      return Boolean(cfg && cfg.passable);
+      return Boolean(resolveMatConfig(type).passable);
     }
 
     function isAir(type) {
@@ -234,7 +311,7 @@
     }
 
     // 96x96 像素草地基底
-    const groundTex = makePixelTex(PALETTE.grass, 7);
+    const groundTex = makeBlockTemplateTex(PALETTE.grass, 'ground-grass');
     groundTex.wrapS = groundTex.wrapT = THREE.RepeatWrapping;
     groundTex.repeat.set(96, 96);
     const groundMesh = new THREE.Mesh(
@@ -246,7 +323,7 @@
     groundMesh.userData.isGround = true;
     scene.add(groundMesh);
 
-    // ===== 方塊系統（支援加、刪、替換、復原） =====
+    // ===== 方塊系統（加、刪、替換、復原） =====
     const cubeGeo = new THREE.BoxGeometry(1, 1, 1);
     const worldGroup = new THREE.Group();
     scene.add(worldGroup);
@@ -255,7 +332,6 @@
     const undoStack = [];
     const SCAN_R = 8;
 
-    // 回傳：{ added, removed } 供統計
     function setBlock(x, y, z, type, record = null, stats = null) {
       x = Math.round(x); y = Math.round(y); z = Math.round(z);
       if (y < 0 || y > 48 || Math.abs(x) > 47 || Math.abs(z) > 47) return;
@@ -391,7 +467,7 @@
       blocks.clear();
       undoStack.length = 0;
       const starterOps = [
-        // 小木屋（空心 + 門口 + 玻璃窗 + 發光燈 + 紅磚屋頂）
+        // 小木屋
         { op: 'hollow', x1: -7, y1: 0, z1: -9, x2: -1, y2: 3, z2: -3, t: 'wood' },
         { op: 'box',    x1: -7, y1: 0, z1: -9, x2: -1, y2: 0, z2: -3, t: 'cobble' },
         { op: 'clear',  x1: -4, y1: 1, z1: -3, x2: -4, y2: 2, z2: -3 },
@@ -420,7 +496,7 @@
     }
     buildStarterWorld();
 
-    // ===== 方塊人主角 =====
+    // ===== 主角 =====
     const player = new THREE.Group();
     const pPart = (w, h, d, col, y) => {
       const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshStandardMaterial({ color: col }));
@@ -442,8 +518,12 @@
     hoverBox.visible = false;
     scene.add(hoverBox);
 
-    // ===== UI 選方塊與模式 =====
+    // ===== UI：預設方塊 + 自訂色盤 =====
     let mode = 'dig', selBlock = 'wood';
+    function clearActiveSwatches() {
+      document.querySelectorAll('.swatch').forEach((el) => el.classList.remove('active'));
+      $('colorPick').classList.remove('active');
+    }
     QUICK_BLOCKS.forEach((b) => {
       const btn = document.createElement('button');
       btn.className = 'swatch' + (b === selBlock ? ' active' : '');
@@ -453,11 +533,21 @@
         selBlock = b;
         mode = 'place';
         refreshMode();
-        document.querySelectorAll('.swatch').forEach((el) => el.classList.remove('active'));
+        clearActiveSwatches();
         btn.classList.add('active');
       };
       $('hotbar').appendChild(btn);
     });
+    const pickCustomColor = () => {
+      selBlock = $('colorPick').value;
+      mode = 'place';
+      refreshMode();
+      clearActiveSwatches();
+      $('colorPick').classList.add('active');
+    };
+    $('colorPick').addEventListener('input', pickCustomColor);
+    $('colorPick').addEventListener('click', pickCustomColor);
+
     function refreshMode() {
       $('modeDig').classList.toggle('on', mode === 'dig');
       $('modePlace').classList.toggle('on', mode === 'place');
@@ -612,7 +702,7 @@
       renderer.setSize(window.innerWidth, window.innerHeight);
     });
 
-    // ===== 掃描周圍世界（讓 AI 看得懂哪裡有什麼） =====
+    // ===== 掃描周圍世界 =====
     function scanWorldAround(ox, oy, oz) {
       const matBounds = new Map();
       const mapRows = [];
@@ -620,14 +710,15 @@
 
       const sym = (t) => {
         if (!t) return '.';
-        if (t === 'water') return 'W';
-        if (t === 'lava') return 'L';
+        if (t === 'water' || t.endsWith(':water')) return 'W';
+        if (t === 'lava' || t.endsWith(':lava')) return 'L';
         if (t === 'wood' || t === 'log') return 'H';
         if (t === 'leaves') return 'T';
         if (t === 'brick' || t === 'stone' || t === 'cobble') return 'B';
-        if (t === 'glass') return 'G';
-        if (t === 'glow' || t === 'gold') return '*';
+        if (t === 'glass' || t.endsWith(':glass')) return 'G';
+        if (t === 'glow' || t === 'gold' || t.endsWith(':glow')) return '*';
         if (t === 'sand') return 'S';
+        if (t.startsWith('#')) return 'C';
         return '#';
       };
 
@@ -668,15 +759,15 @@
         `周圍 (-${SCAN_R}~${SCAN_R}) 共有 ${total} 個方塊。`,
         '已存在材質座標區間（相對座標）：',
         summary,
-        `俯視圖（x=-${SCAN_R}..${SCAN_R} 左→右，z=-${SCAN_R}..${SCAN_R} 上→下；.=空地 W=水 L=岩漿 H=木 T=葉 B=磚石 G=玻璃 *=光/金 S=沙 #=其他）：`,
+        `俯視圖（x=-${SCAN_R}..${SCAN_R} 左→右，z=-${SCAN_R}..${SCAN_R} 上→下；.=空地 W=水 L=岩漿 H=木 T=葉 B=磚石 G=玻璃 *=光/金 S=沙 C=自訂色 #=其他）：`,
         mapRows.join('\n')
       ].join('\n');
     }
 
-    // ===== AI 建造 / 刪除 / 替換（固定 sessionId 不洗版） =====
+    // ===== AI 建造 / 刪除 / 替換（支援自訂顏色，固定 sessionId 不洗版） =====
     $('buildBtn').onclick = async () => {
       const wish = $('aiInput').value.trim();
-      if (!wish) { toast('輸入想叫 AI 加方塊、刪方塊或換材質的指令！'); return; }
+      if (!wish) { toast('輸入想叫 AI 加方塊、刪方塊、換顏色或造新東西的指令！'); return; }
       $('aiInput').value = '';
       $('buildBtn').disabled = true;
       toast(`⏳ AI 正在觀察周圍並執行「${wish}」...`, 0);
@@ -692,24 +783,27 @@
 
       const prompt = [
         '你是 Minecraft 方塊建築與拆除師，只能輸出「一個合法 JSON 物件」，勿加 Markdown 或解釋。',
-        '可用材質 t：grass,dirt,stone,cobble,wood,log,leaves,brick,glass,sand,snow,water,gold,iron,glow,lava,ice,red,orange,yellow,green,blue,purple,pink,white,black,obsidian,air(用來刪除)',
-        '可用指令 op（皆使用相對座標）：',
-        '  【新增】{"op":"box","x1":-2,"y1":0,"z1":-2,"x2":2,"y2":2,"z2":2,"t":"brick"}',
-        '  【空心建築】{"op":"hollow","x1":-3,"y1":0,"z1":-3,"x2":3,"y2":3,"z2":3,"t":"wood"}',
-        '  【球體】{"op":"sphere","x":0,"y":4,"z":0,"r":2,"t":"leaves"}  (t 填 air 可挖球形洞)',
-        '  【直線】{"op":"line","x1":0,"y1":0,"z1":0,"x2":0,"y2":5,"z2":0,"t":"gold"}',
-        '  【單顆/刪1格】{"op":"set","x":0,"y":2,"z":0,"t":"glow"}  (t 填 air 刪除該格)',
-        '  【刪除區塊】{"op":"clear","x1":0,"y1":1,"z1":3,"x2":0,"y2":2,"z2":3}  (可加 "t":"wood" 代表只刪 wood)',
-        '  【刪除整種材質】{"op":"clear_mat","t":"water"}  (把周圍該材質全部清光)',
-        '  【替換材質】{"op":"replace","from":"brick","to":"gold"}  (可加 x1..z2 限制範圍；to 填 air 等同刪除)',
+        '【材質 t 規則】',
+        '- 預設名稱：grass,dirt,stone,cobble,wood,log,leaves,brick,glass,sand,snow,water,gold,iron,glow,lava,ice,red,orange,yellow,green,blue,purple,pink,white,black,obsidian,air(刪除用)',
+        '- 如果預設名稱裡「沒有」你需要的顏色（例如櫻花粉、湖綠色、奶油白、咖啡棕、靛藍、薄荷綠、暗紅、彩虹色等），請直接自己創造 #RRGGBB 六碼色票當作 t！系統會自動套用方塊像素模板生成。',
+        '- 自訂顏色也可以加質感後綴：例如 "#ff88aa:glow"（發光）、"#66ddff:glass"（半透明玻璃）、"#22bbaa:water"（可穿過水面）。',
+        '【可用指令 op（皆為相對座標）】',
+        '  {"op":"box","x1":-2,"y1":0,"z1":-2,"x2":2,"y2":2,"z2":2,"t":"#ffb7d5"}',
+        '  {"op":"hollow","x1":-3,"y1":0,"z1":-3,"x2":3,"y2":3,"z2":3,"t":"wood"}',
+        '  {"op":"sphere","x":0,"y":4,"z":0,"r":2,"t":"leaves"}  (t 填 air 可挖球形洞)',
+        '  {"op":"line","x1":0,"y1":0,"z1":0,"x2":0,"y2":5,"z2":0,"t":"#ffd166:glow"}',
+        '  {"op":"set","x":0,"y":2,"z":0,"t":"#66ddff:glass"}  (t 填 air 刪 1 格)',
+        '  {"op":"clear","x1":0,"y1":1,"z1":3,"x2":0,"y2":2,"z2":3}  (可加 "t":"wood" 只刪 wood)',
+        '  {"op":"clear_mat","t":"water"}  (把周圍該材質或該色碼全部清光)',
+        '  {"op":"replace","from":"brick","to":"#1f3c88"}  (可加 x1..z2；to 填 air 等同刪除)',
         '回傳格式：{"name":"簡短動作說明","ops":[...最多 28 個指令...]}',
         '【目前周圍環境】',
         `玩家站在相對座標 (${relPx}, ${relPy}, ${relPz})，新增實心方塊時請避開玩家身上。`,
         worldView,
-        '【規則】',
-        '- 玩家說「刪/拆/挖/清/移除/砍/抽乾」時，請對準上方已存在的座標區間使用 clear、clear_mat 或 set(t:"air")！',
-        '- 玩家說「換/改/變成」時，請使用 replace！',
-        '- 玩家說「蓋新建築」時，請挑空地(.)避免蓋壞既有建築；房子請用 hollow + clear 挖寬2高2的門。',
+        '【原則】',
+        '- 刪/拆/挖/清/移除/砍/抽乾 → 對準上方座標區間用 clear、clear_mat 或 set(t:"air")。',
+        '- 換/改/變色 → 使用 replace（可用預設名或自訂 #RRGGBB 色碼）。',
+        '- 蓋新建築 → 挑空地(.)避免蓋壞既有方塊；房子請用 hollow + clear 挖寬2高2的門。',
         `玩家指令：「${wish}」`
       ].join('\n');
 
@@ -744,7 +838,7 @@
         setBlock(x, y, z, oldType, null, null);
       });
       updateStat();
-      toast('↩️ 已復原上一次 AI 動作（包含復原被刪掉的方塊）');
+      toast('↩️ 已復原上一次 AI 動作');
     };
 
     // ===== 物理碰撞與主迴圈 =====
