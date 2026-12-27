@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>AI 方塊世界 — 廣域視野與對話輸出版</title>
+  <title>AI 方塊世界 — 結構辨識與全座標版</title>
   <style>
     * { box-sizing: border-box; }
     html, body {
@@ -24,7 +24,7 @@
     }
     #tl { top: 12px; left: 12px; font-size: 12px; line-height: 1.45; pointer-events: none; width: 295px; }
     #aiPanel {
-      top: 104px; left: 12px; width: 295px;
+      top: 108px; left: 12px; width: 295px;
       padding: 8px 10px; display: flex; flex-direction: column; gap: 6px;
     }
     .aiHead {
@@ -106,8 +106,8 @@
       border-radius: 10px; display: none; font-size: 13px; white-space: pre-wrap;
     }
     @media (max-width: 680px) {
-      #tl { width: 210px; }
-      #aiPanel { width: calc(100% - 24px); max-width: 340px; top: 106px; }
+      #tl { width: 215px; }
+      #aiPanel { width: calc(100% - 24px); max-width: 340px; top: 108px; }
       #aiLog { max-height: 130px; }
     }
   </style>
@@ -126,11 +126,11 @@
 
   <div id="aiPanel" class="hud">
     <div class="aiHead">
-      <span>💬 AI 回覆（已隱藏程式碼）</span>
+      <span>💬 AI 回覆</span>
       <button class="miniBtn" id="toggleLogBtn" type="button">收合</button>
     </div>
     <div id="aiLog">
-      <div class="chatMsg ai">你可以叫我加方塊、刪方塊、換顏色，或直接問我「你看到周圍有什麼？」</div>
+      <div class="chatMsg ai">我現在看得到每個方塊的座標，也能辨識房子、樹、水池！試著問我「世界裡有哪些東西？」或叫我拆掉／改建房子。</div>
     </div>
   </div>
 
@@ -149,7 +149,7 @@
       <input type="color" id="colorPick" value="#ff77aa" title="自訂顏色方塊" />
     </div>
     <div class="bar">
-      <input id="aiInput" placeholder="聊天/加/刪/改都行（例：你看到什麼？、種櫻花樹、把水抽乾、拆掉木屋）" maxlength="140" />
+      <input id="aiInput" placeholder="問/加/刪/改都行（例：哪裡是房子？、把房子拆掉、把屋頂換成櫻花粉）" maxlength="140" />
       <button id="buildBtn">✨ AI 執行</button>
       <button id="undoBtn" class="undo">復原 AI</button>
     </div>
@@ -326,17 +326,16 @@
     groundMesh.userData.isGround = true;
     scene.add(groundMesh);
 
-    // ===== 方塊系統 =====
+    // ===== 方塊系統（固定世界座標） =====
     const cubeGeo = new THREE.BoxGeometry(1, 1, 1);
     const worldGroup = new THREE.Group();
     scene.add(worldGroup);
     const blocks = new Map();
     const bkey = (x, y, z) => `${x},${y},${z}`;
     const undoStack = [];
-    const MAP_R = 10;     // 近距俯視圖半徑：21x21
-    const ACTION_R = 24;  // clear_mat / replace 預設範圍：49x49
+    const landmarks = []; // 記住 AI 曾經命名並建造過的物件範圍
 
-    function setBlock(x, y, z, type, record = null, stats = null) {
+    function setBlock(x, y, z, type, record = null, stats = null, bounds = null) {
       x = Math.round(x); y = Math.round(y); z = Math.round(z);
       if (y < 0 || y > 48 || Math.abs(x) > 47 || Math.abs(z) > 47) return;
       const k = bkey(x, y, z);
@@ -360,17 +359,24 @@
       worldGroup.add(mesh);
       blocks.set(k, { x, y, z, type: t, mesh });
       if (stats) stats.added++;
+      if (bounds) {
+        bounds.x1 = Math.min(bounds.x1, x); bounds.x2 = Math.max(bounds.x2, x);
+        bounds.y1 = Math.min(bounds.y1, y); bounds.y2 = Math.max(bounds.y2, y);
+        bounds.z1 = Math.min(bounds.z1, z); bounds.z2 = Math.max(bounds.z2, z);
+        bounds.has = true;
+      }
     }
 
     function updateStat() { $('stat').textContent = `方塊數：${blocks.size}`; }
 
-    function applyOp(op, ox, oy, oz, rec, budget, stats) {
+    // 全部使用「固定世界座標 (x, y, z)」
+    function applyOp(op, rec, budget, stats, bounds) {
       const kind = String(op.op || 'box').toLowerCase();
       const rawT = op.t !== undefined ? op.t : op.type;
       const n = (v) => Math.round(Number(v) || 0);
       const put = (x, y, z, type) => {
         if (budget.left <= 0) return;
-        setBlock(ox + x, oy + y, oz + z, type, rec, stats);
+        setBlock(x, y, z, type, rec, stats, bounds);
         budget.left--;
       };
 
@@ -379,16 +385,11 @@
       } else if (kind === 'clear_mat' || kind === 'remove_mat') {
         const target = String(rawT || '').toLowerCase().trim();
         if (!target) return;
-        const limit = op.all ? 99 : ACTION_R;
         const toDel = [];
-        blocks.forEach((b) => {
-          if (b.type === target && Math.abs(b.x - ox) <= limit && Math.abs(b.z - oz) <= limit) {
-            toDel.push([b.x, b.y, b.z]);
-          }
-        });
+        blocks.forEach((b) => { if (b.type === target) toDel.push([b.x, b.y, b.z]); });
         for (const [x, y, z] of toDel) {
           if (budget.left <= 0) break;
-          setBlock(x, y, z, null, rec, stats);
+          setBlock(x, y, z, null, rec, stats, bounds);
           budget.left--;
         }
       } else if (kind === 'replace') {
@@ -396,28 +397,24 @@
         const toT = op.to !== undefined ? op.to : rawT;
         const hasBox = op.x1 !== undefined && op.x2 !== undefined;
         if (!hasBox) {
-          const limit = op.all ? 99 : ACTION_R;
           const targets = [];
           blocks.forEach((b) => {
-            if (Math.abs(b.x - ox) <= limit && Math.abs(b.z - oz) <= limit &&
-                (!fromT || fromT === 'all' || b.type === fromT)) {
-              targets.push([b.x, b.y, b.z]);
-            }
+            if (!fromT || fromT === 'all' || b.type === fromT) targets.push([b.x, b.y, b.z]);
           });
           for (const [x, y, z] of targets) {
             if (budget.left <= 0) break;
-            setBlock(x, y, z, toT, rec, stats);
+            setBlock(x, y, z, toT, rec, stats, bounds);
             budget.left--;
           }
         } else {
           const x1 = Math.min(n(op.x1), n(op.x2)), x2 = Math.max(n(op.x1), n(op.x2));
-          const y1 = (op.y1 !== undefined && op.y2 !== undefined) ? Math.min(n(op.y1), n(op.y2)) : -2;
-          const y2 = (op.y1 !== undefined && op.y2 !== undefined) ? Math.max(n(op.y1), n(op.y2)) : 32;
+          const y1 = (op.y1 !== undefined && op.y2 !== undefined) ? Math.min(n(op.y1), n(op.y2)) : 0;
+          const y2 = (op.y1 !== undefined && op.y2 !== undefined) ? Math.max(n(op.y1), n(op.y2)) : 48;
           const z1 = Math.min(n(op.z1), n(op.z2)), z2 = Math.max(n(op.z1), n(op.z2));
           for (let x = x1; x <= x2; x++) {
             for (let y = y1; y <= y2; y++) {
               for (let z = z1; z <= z2; z++) {
-                const cur = blocks.get(bkey(ox + x, oy + y, oz + z));
+                const cur = blocks.get(bkey(x, y, z));
                 if (cur && (!fromT || fromT === 'all' || cur.type === fromT)) put(x, y, z, toT);
               }
             }
@@ -437,7 +434,7 @@
               if (isDel) {
                 if (!filterMat) put(x, y, z, null);
                 else {
-                  const cur = blocks.get(bkey(ox + x, oy + y, oz + z));
+                  const cur = blocks.get(bkey(x, y, z));
                   if (cur && cur.type === filterMat) put(x, y, z, null);
                 }
               } else if (kind === 'hollow') {
@@ -469,12 +466,20 @@
       }
     }
 
-    function applyOpsList(ops, ox, oy, oz, saveUndo = false) {
+    function applyOpsList(ops, saveUndo = false, label = '') {
       const rec = saveUndo ? new Map() : null;
       const budget = { left: 2200 };
       const stats = { added: 0, removed: 0 };
-      for (const op of ops.slice(0, 60)) applyOp(op, ox, oy, oz, rec, budget, stats);
-      if (saveUndo && rec.size > 0) undoStack.push(rec);
+      const bounds = { x1: 999, x2: -999, y1: 999, y2: -999, z1: 999, z2: -999, has: false };
+      for (const op of ops.slice(0, 60)) applyOp(op, rec, budget, stats, bounds);
+      let addedLandmark = false;
+      if (saveUndo && rec.size > 0) {
+        if (label && bounds.has && stats.added > 0) {
+          landmarks.push({ name: label, x1: bounds.x1, x2: bounds.x2, y1: bounds.y1, y2: bounds.y2, z1: bounds.z1, z2: bounds.z2 });
+          addedLandmark = true;
+        }
+        undoStack.push({ rec, addedLandmark });
+      }
       updateStat();
       return stats;
     }
@@ -483,6 +488,7 @@
       worldGroup.clear();
       blocks.clear();
       undoStack.length = 0;
+      landmarks.length = 0;
       const starterOps = [
         { op: 'hollow', x1: -7, y1: 0, z1: -9, x2: -1, y2: 3, z2: -3, t: 'wood' },
         { op: 'box',    x1: -7, y1: 0, z1: -9, x2: -1, y2: 0, z2: -3, t: 'cobble' },
@@ -504,7 +510,7 @@
         { op: 'sphere', x: 12, y: 5, z: -5, r: 2, t: 'leaves' },
         { op: 'box', x1: 4, y1: 0, z1: 3, x2: 4, y2: 3, z2: 3, t: 'gold' }
       ];
-      applyOpsList(starterOps, 0, 0, 0, false);
+      applyOpsList(starterOps, false);
     }
     buildStarterWorld();
 
@@ -697,148 +703,171 @@
       renderer.setSize(window.innerWidth, window.innerHeight);
     });
 
-    // ===== 廣域世界掃描（全地圖材質區間 + 四方位摘要 + 21x21 近距俯視圖） =====
-    function scanWorldAround(ox, oy, oz) {
-      const worldMats = new Map();
-      const dirs = { '北(-z)': new Set(), '南(+z)': new Set(), '西(-x)': new Set(), '東(+x)': new Set() };
+    // ===== 3D 結構分群辨識（自動找出房子/樹木/水池/階梯/柱子） + 每一格方塊座標 =====
+    function detectStructures() {
+      const visited = new Set();
+      const clusters = [];
+      const DIRS = [[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]];
 
-      blocks.forEach((b) => {
-        const dx = b.x - ox, dy = b.y - oy, dz = b.z - oz;
-        let mb = worldMats.get(b.type);
-        if (!mb) {
-          mb = { x1: dx, x2: dx, y1: dy, y2: dy, z1: dz, z2: dz, count: 0 };
-          worldMats.set(b.type, mb);
-        } else {
-          if (dx < mb.x1) mb.x1 = dx; if (dx > mb.x2) mb.x2 = dx;
-          if (dy < mb.y1) mb.y1 = dy; if (dy > mb.y2) mb.y2 = dy;
-          if (dz < mb.z1) mb.z1 = dz; if (dz > mb.z2) mb.z2 = dz;
+      blocks.forEach((start, startKey) => {
+        if (visited.has(startKey)) return;
+        const stack = [start];
+        visited.add(startKey);
+        const info = {
+          count: 0, x1: start.x, x2: start.x, y1: start.y, y2: start.y, z1: start.z, z2: start.z,
+          mats: {}, set: new Set()
+        };
+        while (stack.length) {
+          const cur = stack.pop();
+          info.count++;
+          info.set.add(bkey(cur.x, cur.y, cur.z));
+          info.mats[cur.type] = (info.mats[cur.type] || 0) + 1;
+          if (cur.x < info.x1) info.x1 = cur.x; if (cur.x > info.x2) info.x2 = cur.x;
+          if (cur.y < info.y1) info.y1 = cur.y; if (cur.y > info.y2) info.y2 = cur.y;
+          if (cur.z < info.z1) info.z1 = cur.z; if (cur.z > info.z2) info.z2 = cur.z;
+          for (const [dx, dy, dz] of DIRS) {
+            const nk = bkey(cur.x + dx, cur.y + dy, cur.z + dz);
+            if (!visited.has(nk) && blocks.has(nk)) {
+              visited.add(nk);
+              stack.push(blocks.get(nk));
+            }
+          }
         }
-        mb.count++;
+        const w = info.x2 - info.x1 + 1, h = info.y2 - info.y1 + 1, d = info.z2 - info.z1 + 1;
+        // 判斷內部是否有空心空間（房子特徵）
+        let hasInterior = false;
+        if (w >= 3 && h >= 3 && d >= 3) {
+          outer: for (let x = info.x1 + 1; x <= info.x2 - 1; x++) {
+            for (let y = info.y1 + 1; y <= info.y2 - 1; y++) {
+              for (let z = info.z1 + 1; z <= info.z2 - 1; z++) {
+                if (!info.set.has(bkey(x, y, z))) { hasInterior = true; break outer; }
+              }
+            }
+          }
+        }
+        const m = info.mats;
+        let label = '結構';
+        if ((m.water || m.lava) && h <= 2) label = m.lava ? '岩漿池' : '水池';
+        else if ((m.log || m.wood) && m.leaves) label = '樹木';
+        else if (hasInterior && h >= 3 && (m.wood || m.brick || m.stone || m.cobble || m.glass || m.glow)) label = '房子/建築(中空可進入)';
+        else if (m.glass && h >= 3) label = '玻璃建築';
+        else if (w <= 2 && d <= 2 && h >= 2) label = '柱子/塔';
+        else if (h >= 2 && (m.stone || m.cobble) && !m.wood && !m.brick) label = '石階/石堆';
 
-        if (dz < -2) dirs['北(-z)'].add(b.type);
-        if (dz > 2)  dirs['南(+z)'].add(b.type);
-        if (dx < -2) dirs['西(-x)'].add(b.type);
-        if (dx > 2)  dirs['東(+x)'].add(b.type);
+        // 檢查是否符合 AI 自己曾記下的地標
+        for (const lm of landmarks) {
+          const overlap = info.x1 <= lm.x2 && info.x2 >= lm.x1 && info.y1 <= lm.y2 && info.y2 >= lm.y1 && info.z1 <= lm.z2 && info.z2 >= lm.z1;
+          if (overlap) label = `${label}・${lm.name}`;
+        }
+
+        const matSummary = Object.entries(m)
+          .sort((a, b) => b[1] - a[1])
+          .map(([t, c]) => `${t}:${c}`)
+          .join(',');
+
+        clusters.push({ label, count: info.count, x1: info.x1, x2: info.x2, y1: info.y1, y2: info.y2, z1: info.z1, z2: info.z2, matSummary });
       });
 
-      if (blocks.size === 0) return '整個 96x96 世界目前都是平坦空地，沒有任何方塊。';
+      return clusters.sort((a, b) => b.count - a.count);
+    }
 
-      const summary = [...worldMats.entries()]
-        .sort((a, b) => b[1].count - a[1].count)
-        .slice(0, 16)
-        .map(([t, m]) => `- ${t} (${m.count}格): x=${m.x1}..${m.x2}, y=${m.y1}..${m.y2}, z=${m.z1}..${m.z2}`)
-        .join('\n');
+    function buildWorldReport(px, py, pz) {
+      if (blocks.size === 0) return '目前世界是平坦空地，沒有任何方塊。';
 
-      const dirText = Object.entries(dirs)
-        .map(([label, set]) => `${label}: ${set.size ? [...set].slice(0, 8).join(',') : '空地'}`)
-        .join(' ｜ ');
+      const clusters = detectStructures();
+      const structLines = clusters.slice(0, 20).map((c, idx) =>
+        `#${idx + 1} [${c.label}] ${c.count}格 | 範圍 x=${c.x1}..${c.x2}, y=${c.y1}..${c.y2}, z=${c.z1}..${c.z2} | 材質(${c.matSummary})`
+      ).join('\n');
 
-      // 近距 21x21 俯視圖（y=-2..32，取最高點顯示）
-      const sym = (t) => {
-        if (!t) return '.';
-        if (t === 'water' || t.endsWith(':water')) return 'W';
-        if (t === 'lava' || t.endsWith(':lava')) return 'L';
-        if (t === 'wood' || t === 'log') return 'H';
-        if (t === 'leaves') return 'T';
-        if (t === 'brick' || t === 'stone' || t === 'cobble') return 'B';
-        if (t === 'glass' || t.endsWith(':glass')) return 'G';
-        if (t === 'glow' || t === 'gold' || t.endsWith(':glow')) return '*';
-        if (t === 'sand') return 'S';
-        if (t.startsWith('#')) return 'C';
-        return '#';
-      };
-
-      const rows = [];
-      for (let dz = -MAP_R; dz <= MAP_R; dz++) {
-        let row = '';
-        for (let dx = -MAP_R; dx <= MAP_R; dx++) {
-          let top = null;
-          for (let dy = 32; dy >= -2; dy--) {
-            const b = blocks.get(bkey(ox + dx, oy + dy, oz + dz));
-            if (b) { top = b.type; break; }
-          }
-          row += sym(top);
-        }
-        rows.push(row);
+      // 整理每個方塊精確座標（超過 500 顆時優先送離玩家最近的 500 顆）
+      const MAX_LIST = 500;
+      const arr = [...blocks.values()];
+      if (arr.length > MAX_LIST) {
+        arr.sort((a, b) =>
+          Math.hypot(a.x - px, a.y - py, a.z - pz) - Math.hypot(b.x - px, b.y - py, b.z - pz)
+        );
       }
+      const shown = arr.slice(0, MAX_LIST)
+        .sort((a, b) => (a.y - b.y) || (a.z - b.z) || (a.x - b.x))
+        .map((b) => `${b.x},${b.y},${b.z}:${b.type}`);
+
+      const lines = [];
+      for (let i = 0; i < shown.length; i += 8) lines.push(shown.slice(i, i + 8).join(' '));
+
+      const note = arr.length > MAX_LIST
+        ? `（共有 ${arr.length} 格，以下列出離玩家最近的 ${MAX_LIST} 格完整座標）`
+        : `（以下列出全部 ${arr.length} 格完整座標）`;
 
       return [
-        `全地圖(96x96)共有 ${blocks.size} 個方塊，共 ${worldMats.size} 種材質。`,
-        `【全地圖材質精確座標（相對於本次中心 0,0,0）】\n${summary}`,
-        `【四個方向看得到的材質】${dirText}`,
-        `【近距俯視圖 x=-${MAP_R}..${MAP_R}(左→右), z=-${MAP_R}..${MAP_R}(上→下) .=空 W=水 L=岩漿 H=木 T=葉 B=磚石 G=玻璃 *=光/金 S=沙 C=自訂色 #=其他】`,
-        rows.join('\n')
+        `【世界結構自動辨識（共 ${clusters.length} 個獨立物件）】`,
+        structLines,
+        `【方塊座標清單 x,y,z:材質】${note}`,
+        lines.join('\n')
       ].join('\n');
     }
 
-    // ===== 移除程式碼 / JSON，只留給玩家看的純文字 =====
-    function stripCodeAndJson(raw, jsonStart, jsonEnd) {
-      let text = String(raw || '');
-      if (jsonStart >= 0 && jsonEnd > jsonStart) {
-        text = text.slice(0, jsonStart) + '\n' + text.slice(jsonEnd + 1);
-      }
-      // 清除任何 Markdown 程式碼區塊 ```...```
-      text = text.replace(/```[\s\S]*?```/g, '');
-      text = text.replace(/`([^`]*)`/g, '$1');
-      // 清除多餘空行
-      text = text.split('\n').map((l) => l.trim()).filter(Boolean).join('\n').trim();
-      return text;
-    }
-
-    function extractFirstJson(raw) {
+    // ===== 嚴格只抓取 say 欄位（完全不輸出程式碼或其他雜字） =====
+    function extractJsonAndSay(raw) {
       const cleaned = String(raw || '').replace(/```json\s*/gi, '').replace(/```/g, '');
       const s = cleaned.indexOf('{');
       const e = cleaned.lastIndexOf('}');
-      if (s === -1 || e <= s) return { plan: null, s: -1, e: -1 };
-      try {
-        return { plan: JSON.parse(cleaned.slice(s, e + 1)), s, e };
-      } catch {
-        return { plan: null, s: -1, e: -1 };
+      let plan = null;
+      if (s !== -1 && e > s) {
+        try { plan = JSON.parse(cleaned.slice(s, e + 1)); } catch {}
       }
+      let say = '';
+      if (plan && typeof plan.say === 'string') {
+        say = plan.say.trim();
+      } else {
+        const m = cleaned.match(/"say"\s*:\s*"((?:\\.|[^"\\])*)"/);
+        if (m) {
+          try { say = JSON.parse('"' + m[1] + '"').trim(); } catch { say = m[1]; }
+        }
+      }
+      return { plan, say };
     }
 
-    // ===== AI 執行（支援純聊天、加、刪、改、自訂色） =====
+    // ===== AI 執行（固定世界座標，只顯示 say） =====
     $('buildBtn').onclick = async () => {
       const wish = $('aiInput').value.trim();
-      if (!wish) { toast('輸入想聊的話，或想叫 AI 加/刪/改方塊的指令！'); return; }
+      if (!wish) { toast('輸入想問的話，或叫 AI 加/刪/改方塊！'); return; }
       $('aiInput').value = '';
       $('buildBtn').disabled = true;
       addChatLog('user', wish);
-      toast(`⏳ AI 正在觀察世界並思考...`, 0);
+      toast('⏳ AI 正在辨識世界並思考...', 0);
 
+      const px = Math.round(player.position.x);
+      const py = Math.max(0, Math.floor(player.position.y));
+      const pz = Math.round(player.position.z);
       const fx = -Math.sin(yaw), fz = -Math.cos(yaw);
-      const ox = Math.round(player.position.x + fx * 6);
-      const oz = Math.round(player.position.z + fz * 6);
-      const oy = Math.max(0, Math.floor(player.position.y));
-      const relPx = Math.round(player.position.x - ox);
-      const relPy = Math.round(player.position.y - oy);
-      const relPz = Math.round(player.position.z - oz);
+      const frontX = Math.round(px + fx * 6);
+      const frontZ = Math.round(pz + fz * 6);
       const lookDir = Math.abs(fx) >= Math.abs(fz)
         ? (fx > 0 ? '東(+x)' : '西(-x)')
         : (fz > 0 ? '南(+z)' : '北(-z)');
-      const worldView = scanWorldAround(ox, oy, oz);
+
+      const worldReport = buildWorldReport(px, py, pz);
 
       const prompt = [
         '你是 Minecraft 方塊世界的 AI 夥伴兼建築師。',
-        '請用繁體中文回答在 "say" 欄位裡（聊天、觀察描述、解釋你做了什麼都可以），並把要做的方塊動作放在 "ops" 陣列中。',
-        '如果玩家只是純聊天或問你看到了什麼，可以回傳 "ops": []。',
-        '輸出格式必須為單一合法 JSON 物件：',
-        '{"say":"給玩家看的自然中文回覆","name":"簡短動作名稱","ops":[...]}',
+        '請「只輸出一個合法 JSON 物件」，不要加 Markdown 或任何多餘文字：',
+        '{"say":"用繁體中文回答玩家","name":"簡短物件名稱(例如:櫻花樹)","ops":[...]}',
+        '若只是純聊天或問你看到了什麼，請回傳 "ops": []。',
+        '【座標規則】所有指令與下方清單皆使用「固定世界座標 (x, y, z)」，地面 y=0，範圍 x,z 在 -47..47。',
+        `玩家目前站在 (${px}, ${py}, ${pz})，面向「${lookDir}」，面前空地參考點為 (${frontX}, ${py}, ${frontZ})。`,
         '【材質 t 規則】',
         '- 預設名稱：grass,dirt,stone,cobble,wood,log,leaves,brick,glass,sand,snow,water,gold,iron,glow,lava,ice,red,orange,yellow,green,blue,purple,pink,white,black,obsidian,air(刪除)',
-        '- 如果預設名稱沒有適合的顏色，請直接自訂 #RRGGBB 六碼色碼（可加後綴 :glow / :glass / :water，例如 "#ffb7d5" 或 "#44ffbb:glow"）。',
-        '【可用指令 op（皆使用相對座標，最多 28 個）】',
+        '- 沒有適合的名稱就自己做 #RRGGBB 六碼色票（可加 :glow / :glass / :water 後綴，例如 "#ffb7d5" 或 "#44ffbb:glow"）。',
+        '【可用指令 op（最多 28 個）】',
         '  {"op":"box","x1":-2,"y1":0,"z1":-2,"x2":2,"y2":2,"z2":2,"t":"#ffb7d5"}',
         '  {"op":"hollow","x1":-3,"y1":0,"z1":-3,"x2":3,"y2":3,"z2":3,"t":"wood"}',
-        '  {"op":"sphere","x":0,"y":4,"z":0,"r":2,"t":"leaves"}  (t:"air" 可挖洞)',
+        '  {"op":"sphere","x":0,"y":4,"z":0,"r":2,"t":"leaves"}',
         '  {"op":"line","x1":0,"y1":0,"z1":0,"x2":0,"y2":5,"z2":0,"t":"#ffd166:glow"}',
-        '  {"op":"set","x":0,"y":2,"z":0,"t":"#66ddff:glass"}  (t:"air" 刪 1 格)',
-        '  {"op":"clear","x1":0,"y1":1,"z1":3,"x2":0,"y2":2,"z2":3}  (可加 "t":"wood" 只刪該材質)',
-        '  {"op":"clear_mat","t":"water","all":true}  (刪除全地圖該材質或色碼)',
-        '  {"op":"replace","from":"brick","to":"#1f3c88","all":true}  (可加 x1..z2 限制範圍；to:"air" 等同刪除)',
-        '【目前你看到的完整世界資訊】',
-        `玩家站在相對座標 (${relPx}, ${relPy}, ${relPz})，面向「${lookDir}」。`,
-        worldView,
+        '  {"op":"set","x":0,"y":2,"z":0,"t":"air"}  (新增或刪 1 格)',
+        '  {"op":"clear","x1":-8,"y1":0,"z1":-10,"x2":0,"y2":5,"z2":-2}  (可加 "t":"wood" 只刪該材質)',
+        '  {"op":"clear_mat","t":"water"}  (刪除全地圖該材質或色碼)',
+        '  {"op":"replace","from":"brick","to":"#fff1d0","x1":-8,"y1":0,"z1":-10,"x2":0,"y2":5,"z2":-2}  (x1..z2可省略改全圖；to:"air"等於刪除)',
+        worldReport,
         `玩家訊息：「${wish}」`
       ].join('\n');
 
@@ -850,29 +879,18 @@
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || ('HTTP ' + res.status));
-        const rawReply = String(data.reply || '');
-        const { plan } = extractFirstJson(rawReply);
 
-        if (plan) {
-          // 同時抓取 JSON 以外的文字 + JSON 內的 say / name
-          const stripped = stripCodeAndJson(rawReply, rawReply.indexOf('{'), rawReply.lastIndexOf('}'));
-          const sayText = [plan.say || plan.msg || '', stripped].filter(Boolean).join('\n').trim() || plan.name || '已完成！';
-
-          let meta = '';
-          if (Array.isArray(plan.ops) && plan.ops.length > 0) {
-            const stats = applyOpsList(plan.ops, ox, oy, oz, true);
-            meta = `動作：${plan.name || '方塊操作'}（+${stats.added} / -${stats.removed} 格）`;
-            toast(`✨ ${plan.name || wish}（+${stats.added} / -${stats.removed} 格）`);
-          } else {
-            toast('💬 AI 已回覆');
-          }
-          addChatLog('ai', sayText, meta);
+        const { plan, say } = extractJsonAndSay(data.reply || '');
+        let meta = '';
+        if (plan && Array.isArray(plan.ops) && plan.ops.length > 0) {
+          const stats = applyOpsList(plan.ops, true, plan.name || '');
+          meta = `方塊變動：+${stats.added} / -${stats.removed} 格`;
+          toast(`✨ 已完成（+${stats.added} / -${stats.removed} 格）`);
         } else {
-          // AI 沒回 JSON 時，去掉程式碼區塊後直接把文字顯示在畫面上！
-          const pureText = stripCodeAndJson(rawReply, -1, -1) || '（AI 回傳了空白或只有程式碼）';
-          addChatLog('ai', pureText);
           toast('💬 AI 已回覆');
         }
+        // 只顯示 say 的內容（沒有 say 時不顯示任何程式碼）
+        addChatLog('ai', say || '（AI 未提供 say 回覆）', meta);
       } catch (err) {
         addChatLog('ai', '執行失敗：' + err.message);
         toast(`執行失敗：${err.message}`, 5500);
@@ -884,11 +902,12 @@
 
     $('undoBtn').onclick = () => {
       if (!undoStack.length) { toast('沒有可以復原的 AI 動作'); return; }
-      const rec = undoStack.pop();
-      rec.forEach((oldType, k) => {
+      const entry = undoStack.pop();
+      entry.rec.forEach((oldType, k) => {
         const [x, y, z] = k.split(',').map(Number);
-        setBlock(x, y, z, oldType, null, null);
+        setBlock(x, y, z, oldType, null, null, null);
       });
+      if (entry.addedLandmark && landmarks.length) landmarks.pop();
       updateStat();
       toast('↩️ 已復原上一次 AI 動作');
     };
