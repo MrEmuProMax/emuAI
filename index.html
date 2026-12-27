@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OpenClaw 連線測試</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; padding: 24px;
+      background: #0f1117; color: #eef1f7;
+      font-family: system-ui, -apple-system, sans-serif;
+      display: flex; justify-content: center;
+    }
+    .wrap { width: 100%; max-width: 600px; display: flex; flex-direction: column; gap: 12px; }
+    .top { display: flex; justify-content: space-between; align-items: center; }
+    #chat {
+      height: 420px; overflow-y: auto; padding: 14px;
+      background: #1a1d27; border: 1px solid #2e3345; border-radius: 12px;
+      display: flex; flex-direction: column; gap: 10px;
+    }
+    .msg { padding: 10px 12px; border-radius: 10px; max-width: 85%; white-space: pre-wrap; line-height: 1.5; }
+    .user { align-self: flex-end; background: #2b4a8c; }
+    .ai { align-self: flex-start; background: #262b3b; }
+    .sys { align-self: center; font-size: 13px; color: #f6c445; background: transparent; }
+    .err { align-self: center; font-size: 13px; color: #ff6b6b; background: #2e1d22; }
+    form { display: flex; gap: 8px; }
+    input {
+      flex: 1; padding: 12px; border-radius: 10px; font-size: 15px;
+      border: 1px solid #2e3345; background: #1a1d27; color: #eef1f7;
+    }
+    button {
+      padding: 12px 18px; border: none; border-radius: 10px;
+      background: #7c9cff; color: #0f1117; font-weight: 700; cursor: pointer;
+    }
+    button.ghost { background: transparent; color: #9aa3b8; border: 1px solid #2e3345; padding: 6px 12px; }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="top">
+      <h2 style="margin:0">OpenClaw 連線測試</h2>
+      <button class="ghost" id="resetBtn" type="button">新對話</button>
+    </div>
+
+    <div id="chat">
+      <div class="msg sys">輸入一句話按送出，測試有沒有連到你電腦的 OpenClaw</div>
+    </div>
+
+    <form id="form">
+      <input id="input" placeholder="打個招呼，例如：你好你是誰？" autocomplete="off" required />
+      <button id="sendBtn" type="submit">送出</button>
+    </form>
+  </div>
+
+  <script>
+    const chat = document.getElementById('chat');
+    const form = document.getElementById('form');
+    const input = document.getElementById('input');
+    const sendBtn = document.getElementById('sendBtn');
+
+    let sessionId = 'test-' + Date.now();
+
+    function addMsg(cls, text) {
+      const div = document.createElement('div');
+      div.className = 'msg ' + cls;
+      div.textContent = text;
+      chat.appendChild(div);
+      chat.scrollTop = chat.scrollHeight;
+      return div;
+    }
+
+    document.getElementById('resetBtn').onclick = () => {
+      sessionId = 'test-' + Date.now();
+      chat.innerHTML = '';
+      addMsg('sys', '已開新對話');
+    };
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const message = input.value.trim();
+      if (!message) return;
+
+      input.value = '';
+      sendBtn.disabled = true;
+      addMsg('user', message);
+      const loading = addMsg('sys', '⏳ 等待 OpenClaw 回覆...');
+
+      try {
+        const res = await fetch('/api/chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ message, sessionId })
+        });
+        const data = await res.json();
+        loading.remove();
+
+        if (!res.ok) {
+          addMsg('err', '錯誤：' + (data.error || res.status));
+        } else {
+          addMsg('ai', data.reply || '（AI 回了空白）');
+        }
+      } catch (err) {
+        loading.remove();
+        addMsg('err', '連線失敗：' + err.message);
+      } finally {
+        sendBtn.disabled = false;
+        input.focus();
+      }
+    });
+  </script>
+</body>
+</html>
