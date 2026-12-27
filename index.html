@@ -3,731 +3,846 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>AI 無限 3D 世界 — OpenClaw 驅動</title>
+  <title>AI 無限 3D 沙盒世界</title>
   <style>
-    * { box-sizing: border-box; user-select: none; }
+    * { box-sizing: border-box; }
     html, body {
       margin: 0; padding: 0; width: 100%; height: 100%;
-      overflow: hidden; background: #0f1320;
-      font-family: system-ui, -apple-system, sans-serif; color: #f1f4fa;
+      overflow: hidden; background: #141c2e;
+      font-family: system-ui, -apple-system, sans-serif; color: #fff;
     }
-    canvas#scene { display: block; width: 100%; height: 100%; cursor: grab; }
-    canvas#scene:active { cursor: grabbing; }
-
-    /* 左上區塊資訊 */
-    .hud-tl {
-      position: fixed; top: 14px; left: 14px; max-width: 310px;
-      padding: 12px 14px; border-radius: 12px;
-      background: rgba(15, 19, 32, 0.72); backdrop-filter: blur(8px);
-      border: 1px solid rgba(255,255,255,0.14); pointer-events: none;
+    #scene { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 1; display: block; cursor: grab; }
+    #scene:active { cursor: grabbing; }
+    .hud {
+      position: fixed; z-index: 10;
+      background: rgba(12, 16, 28, 0.78);
+      border: 1px solid rgba(255,255,255,0.18);
+      border-radius: 12px; padding: 10px 14px;
+      backdrop-filter: blur(6px);
     }
-    .coord { font-size: 12px; color: #9db4ff; font-weight: 700; letter-spacing: 0.5px; }
-    .biome { font-size: 18px; font-weight: 800; margin: 2px 0 4px; }
-    .desc { font-size: 13px; color: #d6dcec; line-height: 1.45; }
-
-    /* 右上小地圖 */
-    .hud-tr {
-      position: fixed; top: 14px; right: 14px;
-      padding: 10px; border-radius: 12px;
-      background: rgba(15, 19, 32, 0.72); backdrop-filter: blur(8px);
-      border: 1px solid rgba(255,255,255,0.14);
-      display: flex; flex-direction: column; align-items: center; gap: 6px;
+    #tl { top: 12px; left: 12px; max-width: 290px; pointer-events: none; }
+    #tr { top: 12px; right: 12px; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px; }
+    #inv {
+      bottom: 76px; left: 12px; max-width: min(360px, calc(100% - 24px));
+      display: flex; flex-wrap: wrap; gap: 6px; padding: 8px;
     }
-    #minimap { width: 120px; height: 120px; border-radius: 8px; background: rgba(0,0,0,0.35); }
-    .hint { font-size: 11px; color: #9aa6c2; text-align: center; }
-
-    /* 狀態提示 */
+    .itemBtn {
+      padding: 5px 10px; border-radius: 99px; border: 1px solid rgba(255,255,255,0.22);
+      background: rgba(255,255,255,0.1); color: #fff; font-size: 12px; cursor: pointer;
+    }
+    .itemBtn:hover { background: rgba(124,156,255,0.35); border-color: #7c9cff; }
     #toast {
-      position: fixed; top: 14px; left: 50%; transform: translateX(-50%);
-      padding: 8px 16px; border-radius: 99px; font-size: 13px; font-weight: 600;
-      background: rgba(15, 19, 32, 0.85); border: 1px solid rgba(124,156,255,0.5);
-      color: #cfe0ff; display: none; white-space: nowrap; max-width: 90vw;
-      overflow: hidden; text-overflow: ellipsis; pointer-events: none;
+      top: 12px; left: 50%; transform: translateX(-50%);
+      display: none; font-size: 13px; border-color: #7c9cff; white-space: nowrap;
+      max-width: 90vw; overflow: hidden; text-overflow: ellipsis; pointer-events: none;
     }
-    #toast.err { border-color: #ff6b6b; color: #ffb3b3; }
-
-    /* 底部許願輸入列 */
-    .hud-bottom {
-      position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%);
-      width: min(680px, calc(100% - 28px));
-      display: flex; gap: 8px; padding: 8px;
-      border-radius: 14px;
-      background: rgba(15, 19, 32, 0.78); backdrop-filter: blur(8px);
-      border: 1px solid rgba(255,255,255,0.16);
+    #bar {
+      bottom: 14px; left: 50%; transform: translateX(-50%);
+      width: min(760px, calc(100% - 24px));
+      display: flex; gap: 7px; padding: 8px; flex-wrap: wrap;
     }
-    .hud-bottom input {
-      flex: 1; padding: 10px 12px; border-radius: 9px; border: 1px solid rgba(255,255,255,0.15);
-      background: rgba(255,255,255,0.08); color: #fff; font-size: 14px; user-select: text;
+    #bar input {
+      flex: 1 1 200px; padding: 9px 11px; border-radius: 8px;
+      border: 1px solid #3a4563; background: #0e1320; color: #fff; font-size: 14px;
     }
-    .hud-bottom input::placeholder { color: #a7b2cc; }
-    .hud-bottom button {
-      padding: 10px 14px; border: none; border-radius: 9px; cursor: pointer;
-      background: #7c9cff; color: #0f1320; font-weight: 800; font-size: 13px; white-space: nowrap;
+    #bar button {
+      padding: 9px 12px; border: none; border-radius: 8px;
+      font-weight: 700; font-size: 13px; cursor: pointer; white-space: nowrap;
+      color: #0f1320; background: #7c9cff;
     }
-    .hud-bottom button.alt {
-      background: rgba(255,255,255,0.12); color: #eef2ff; border: 1px solid rgba(255,255,255,0.15);
+    #bar button.item { background: #ffd166; }
+    #bar button.chunk { background: #5ce1a0; }
+    #bar button:disabled { opacity: 0.45; cursor: not-allowed; }
+    #errBox {
+      position: fixed; inset: auto 16px 130px 16px; z-index: 99;
+      background: #4a151b; border: 1px solid #ff6b6b; padding: 12px;
+      border-radius: 10px; display: none; font-size: 13px; white-space: pre-wrap;
     }
-    .hud-bottom button:disabled { opacity: 0.45; cursor: not-allowed; }
-    @media (max-width: 600px) {
-      .hud-tr { display: none; }
-      .hud-tl { max-width: calc(100% - 28px); }
-    }
+    #mm { border-radius: 6px; background: #0b0e17; }
+    @media (max-width: 600px) { #tr { display: none; } }
   </style>
-
-  <script type="importmap">
-    {
-      "imports": {
-        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js"
-      }
-    }
-  </script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
 </head>
 <body>
   <canvas id="scene"></canvas>
 
-  <div class="hud-tl">
-    <div class="coord" id="coordText">區塊 (0, 0)</div>
-    <div class="biome" id="biomeText">晨霧營地</div>
-    <div class="desc" id="descText">往前走進未知方向，OpenClaw 就會自動生成接下去的 3D 世界！</div>
+  <div id="tl" class="hud">
+    <div id="coord" style="font-size:12px;color:#9db4ff;font-weight:700">區塊 (0, 0)</div>
+    <div id="biome" style="font-size:17px;font-weight:800;margin:2px 0">晨霧村莊</div>
+    <div id="buffs" style="font-size:12px;color:#ffd166"></div>
+    <div id="desc" style="font-size:12px;color:#d6dcec;margin-top:3px">WASD走動・Space跳躍・Shift衝刺・拖曳轉視角</div>
   </div>
 
-  <div class="hud-tr">
-    <canvas id="minimap" width="120" height="120"></canvas>
-    <div class="hint">WASD 走動・拖曳轉視角・滾輪縮放</div>
+  <div id="tr" class="hud">
+    <canvas id="mm" width="108" height="108"></canvas>
+    <div id="scoreText" style="font-size:11px;color:#ffd166">寶石 0 ｜ 道具 0</div>
   </div>
 
-  <div id="toast"></div>
+  <div id="inv" class="hud"><span style="font-size:12px;color:#9aa6c2">背包（走近道具自動撿起）</span></div>
+  <div id="toast" class="hud"></div>
+  <div id="errBox"></div>
 
-  <div class="hud-bottom">
-    <input id="wishInput" placeholder="許願下一個區塊（例：雪地村莊、發光蘑菇林、火山神殿）" maxlength="60" />
-    <button id="genAheadBtn">生成前方</button>
-    <button class="alt" id="retryBtn" title="重新生成腳下這塊">重繪腳下</button>
+  <div id="bar" class="hud">
+    <input id="wish" placeholder="輸入想生成的東西 / 道具 / 新地區（例：小屋、彈力蘑菇、發光寶劍）" maxlength="80" />
+    <button id="spawnObjBtn">生成東西</button>
+    <button id="spawnItemBtn" class="item">生成道具</button>
+    <button id="genChunkBtn" class="chunk">生成前方區塊</button>
   </div>
 
-  <script type="module">
-    import * as THREE from 'three';
+  <script>
+    const $ = (id) => document.getElementById(id);
+    function showErr(m) { $('errBox').style.display = 'block'; $('errBox').textContent = '錯誤：' + m; }
+    window.addEventListener('error', (e) => showErr(e.message));
+    if (!window.THREE) { showErr('Three.js 載入失敗，請確認網路可連到 cdn.jsdelivr.net'); throw new Error('no THREE'); }
 
-    // ============== 基本設定 ==============
-    const CHUNK_SIZE = 28;
-    const HALF_CHUNK = CHUNK_SIZE / 2;
-    const chunkKey = (cx, cz) => `${cx},${cz}`;
+    // ===== 常數與狀態 =====
+    const CHUNK = 32, HALF = CHUNK / 2;
+    const P_RADIUS = 0.44, P_HEIGHT = 1.9, GRAVITY = 28, BASE_JUMP = 11.8;
+    const ckey = (x, z) => x + ',' + z;
 
-    const chunks = new Map();       // key -> { cx, cz, data, group, placeholder, bornAt, state }
-    const genQueue = [];            // 等待生成的區塊佇列
-    let isGenerating = false;
-    let activeChunkKey = '0,0';
-    const animatedObjs = [];        // 需要動畫的物件（篝火、水晶、傳送門、史萊姆）
+    const chunks = new Map();
+    const colliders = [];     // 世界座標 AABB: { minX, maxX, minY, maxY, minZ, maxZ, bounce, owner }
+    const roofZones = [];     // 室內自動隱藏屋頂: { minX, maxX, minZ, maxZ, maxY, mats, owner }
+    const pickups = [];       // 可撿取道具: { id, mesh, name, itemType, color, effect, desc, y0, owner }
+    const anims = [];
+    const queue = [];
+    const inventory = [];
+    let busy = false, curKey = '0,0', gems = 0;
 
-    // ============== Three.js 場景 ==============
-    const canvas = document.getElementById('scene');
-    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    // 主角 Buff
+    const buffs = { speedUntil: 0, jumpUntil: 0, glowUntil: 0, big: false };
+
+    // ===== Three.js =====
+    const renderer = new THREE.WebGLRenderer({ canvas: $('scene'), antialias: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(window.innerWidth, window.innerHeight);
     renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
     const scene = new THREE.Scene();
-    const targetSkyColor = new THREE.Color('#233454');
-    const targetFogColor = new THREE.Color('#233454');
-    scene.background = targetSkyColor.clone();
-    scene.fog = new THREE.FogExp2('#233454', 0.015);
+    const tSky = new THREE.Color('#2c4469');
+    scene.background = tSky.clone();
+    scene.fog = new THREE.FogExp2('#2c4469', 0.012);
 
-    const camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.2, 220);
+    const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.2, 240);
+    scene.add(new THREE.HemisphereLight('#dceaff', '#2c3324', 1.05));
+    const sun = new THREE.DirectionalLight('#fff2d6', 1.25);
+    sun.position.set(24, 42, 20);
+    sun.castShadow = true;
+    scene.add(sun);
+    scene.add(sun.target);
 
-    const hemiLight = new THREE.HemisphereLight('#c8dcff', '#2c3024', 0.9);
-    scene.add(hemiLight);
-
-    const sunLight = new THREE.DirectionalLight('#fff2d6', 1.35);
-    sunLight.position.set(22, 36, 18);
-    sunLight.castShadow = true;
-    sunLight.shadow.mapSize.set(1024, 1024);
-    sunLight.shadow.camera.near = 2;
-    sunLight.shadow.camera.far = 120;
-    const sd = 42;
-    sunLight.shadow.camera.left = -sd;
-    sunLight.shadow.camera.right = sd;
-    sunLight.shadow.camera.top = sd;
-    sunLight.shadow.camera.bottom = -sd;
-    scene.add(sunLight);
-
-    // 遠景無限底板，避免空隙看起來像破洞
     const voidFloor = new THREE.Mesh(
-      new THREE.PlaneGeometry(500, 500),
+      new THREE.PlaneGeometry(600, 600),
       new THREE.MeshStandardMaterial({ color: '#141a28', roughness: 1 })
     );
     voidFloor.rotation.x = -Math.PI / 2;
     voidFloor.position.y = -0.35;
     scene.add(voidFloor);
 
-    // ============== 主角（低多邊形小冒險者） ==============
+    // 主角
     const player = new THREE.Group();
-    const bodyMat = new THREE.MeshStandardMaterial({ color: '#4f8dff', roughness: 0.55 });
-    const headMat = new THREE.MeshStandardMaterial({ color: '#ffe1c6', roughness: 0.65 });
-    const capeMat = new THREE.MeshStandardMaterial({ color: '#e64d5b', roughness: 0.7 });
-
-    const pBody = new THREE.Mesh(new THREE.ConeGeometry(0.48, 1.3, 8), bodyMat);
-    pBody.position.y = 0.75;
-    pBody.castShadow = true;
-    const pHead = new THREE.Mesh(new THREE.SphereGeometry(0.32, 12, 12), headMat);
-    pHead.position.y = 1.62;
-    pHead.castShadow = true;
-    const pHat = new THREE.Mesh(new THREE.ConeGeometry(0.44, 0.52, 8), capeMat);
-    pHat.position.y = 2.02;
-    pHat.castShadow = true;
-    const pPack = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.52, 0.28), new THREE.MeshStandardMaterial({ color: '#8c5d33' }));
-    pPack.position.set(0, 0.92, -0.32);
-    player.add(pBody, pHead, pHat, pPack);
-    player.position.set(0, 0, 5);
+    const bodyMesh = new THREE.Mesh(new THREE.ConeGeometry(0.45, 1.25, 8), new THREE.MeshStandardMaterial({ color: '#4f8dff', flatShading: true }));
+    bodyMesh.position.y = 0.72; bodyMesh.castShadow = true;
+    const headMesh = new THREE.Mesh(new THREE.SphereGeometry(0.31, 10, 10), new THREE.MeshStandardMaterial({ color: '#ffe0c4' }));
+    headMesh.position.y = 1.56; headMesh.castShadow = true;
+    const hatMesh = new THREE.Mesh(new THREE.ConeGeometry(0.42, 0.48, 8), new THREE.MeshStandardMaterial({ color: '#e8515c', flatShading: true }));
+    hatMesh.position.y = 1.94; hatMesh.castShadow = true;
+    const playerLight = new THREE.PointLight('#ffe88a', 0, 12);
+    playerLight.position.y = 1.6;
+    const handSlot = new THREE.Group();
+    handSlot.position.set(0.48, 1.05, 0.35);
+    player.add(bodyMesh, headMesh, hatMesh, playerLight, handSlot);
+    player.position.set(0, 0, 8);
     scene.add(player);
 
-    // ============== 操作控制 ==============
-    const keys = {};
-    let camYaw = 0;
-    let camPitch = 0.42;
-    let camDist = 11.5;
-    let dragging = false;
-    let lastX = 0, lastY = 0;
+    let velY = 0, grounded = true, coyote = 0, walkPhase = 0;
 
+    // ===== 輸入控制 =====
+    const keys = {};
+    let yaw = 0, pitch = 0.38, dist = 11.5, drag = false, lx = 0, ly = 0;
     window.addEventListener('keydown', (e) => {
-      if (document.activeElement.tagName === 'INPUT') return;
+      if (document.activeElement && document.activeElement.tagName === 'INPUT') return;
+      if (e.code === 'Space') e.preventDefault();
       keys[e.code] = true;
     });
     window.addEventListener('keyup', (e) => { keys[e.code] = false; });
-
-    canvas.addEventListener('pointerdown', (e) => {
-      dragging = true; lastX = e.clientX; lastY = e.clientY;
-    });
-    window.addEventListener('pointerup', () => { dragging = false; });
+    $('scene').addEventListener('pointerdown', (e) => { drag = true; lx = e.clientX; ly = e.clientY; });
+    window.addEventListener('pointerup', () => { drag = false; });
     window.addEventListener('pointermove', (e) => {
-      if (!dragging) return;
-      camYaw -= (e.clientX - lastX) * 0.006;
-      camPitch = Math.max(0.18, Math.min(1.22, camPitch + (e.clientY - lastY) * 0.005));
-      lastX = e.clientX; lastY = e.clientY;
+      if (!drag) return;
+      yaw -= (e.clientX - lx) * 0.006;
+      pitch = Math.max(0.14, Math.min(1.22, pitch + (e.clientY - ly) * 0.005));
+      lx = e.clientX; ly = e.clientY;
     });
-    canvas.addEventListener('wheel', (e) => {
-      camDist = Math.max(5.5, Math.min(26, camDist + e.deltaY * 0.01));
+    $('scene').addEventListener('wheel', (e) => {
+      dist = Math.max(4.5, Math.min(28, dist + e.deltaY * 0.01));
     }, { passive: true });
-
     window.addEventListener('resize', () => {
       camera.aspect = window.innerWidth / window.innerHeight;
       camera.updateProjectionMatrix();
       renderer.setSize(window.innerWidth, window.innerHeight);
     });
 
-    // ============== 工具函式 ==============
-    const $ = (id) => document.getElementById(id);
-    let toastTimer = null;
-    function showToast(msg, isErr = false, ms = 3800) {
-      const el = $('toast');
-      el.textContent = msg;
-      el.className = isErr ? 'err' : '';
-      el.style.display = 'block';
-      if (toastTimer) clearTimeout(toastTimer);
-      if (ms > 0) toastTimer = setTimeout(() => { el.style.display = 'none'; }, ms);
+    // ===== 工具 =====
+    const hex = (v, fb) => (typeof v === 'string' && /^#[0-9a-fA-F]{6}$/.test(v.trim())) ? v.trim() : fb;
+    const clamp = (v, lo, hi, fb) => Number.isFinite(Number(v)) ? Math.max(lo, Math.min(hi, Number(v))) : fb;
+    let toastT = null;
+    function toast(msg, ms = 3200) {
+      $('toast').textContent = msg; $('toast').style.display = 'block';
+      if (toastT) clearTimeout(toastT);
+      if (ms > 0) toastT = setTimeout(() => { $('toast').style.display = 'none'; }, ms);
     }
 
-    function safeHex(val, fallback) {
-      return typeof val === 'string' && /^#[0-9a-fA-F]{6}$/.test(val.trim()) ? val.trim() : fallback;
+    function clearOwner(owner) {
+      for (let i = colliders.length - 1; i >= 0; i--) if (colliders[i].owner === owner) colliders.splice(i, 1);
+      for (let i = roofZones.length - 1; i >= 0; i--) if (roofZones[i].owner === owner) roofZones.splice(i, 1);
+      for (let i = anims.length - 1; i >= 0; i--) if (anims[i].owner === owner) anims.splice(i, 1);
     }
 
-    function clamp(v, lo, hi, fallback) {
-      const n = Number(v);
-      return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : fallback;
+    // 旋轉角度對齊 90 度，讓門洞與碰撞框 100% 精準
+    function addLocalCollider(ctx, lx, ly, lz, w, h, d, extra = {}) {
+      const cos = Math.round(Math.cos(ctx.rotY));
+      const sin = Math.round(Math.sin(ctx.rotY));
+      const rx = lx * cos + lz * sin;
+      const rz = -lx * sin + lz * cos;
+      const rw = (cos === 0 ? d : w) * ctx.scale;
+      const rd = (cos === 0 ? w : d) * ctx.scale;
+      const cx = ctx.wx + rx * ctx.scale;
+      const cz = ctx.wz + rz * ctx.scale;
+      const cy = ctx.wy + ly * ctx.scale;
+      const rh = h * ctx.scale;
+      colliders.push({
+        minX: cx - rw / 2, maxX: cx + rw / 2,
+        minY: cy - rh / 2, maxY: cy + rh / 2,
+        minZ: cz - rd / 2, maxZ: cz + rd / 2,
+        bounce: Boolean(extra.bounce),
+        owner: ctx.owner
+      });
     }
 
-    // ============== 3D 積木工廠 ==============
-    function buildObject(spec) {
-      const type = String(spec.type || 'rock').toLowerCase();
-      const s = clamp(spec.scale, 0.5, 2.4, 1);
-      const col = safeHex(spec.color, null);
+    // ===== 3D 物件工廠（含可進入室內 + 可跳上屋頂） =====
+    function spawnWorldObject(spec, parentGroup, worldOffsetX, worldOffsetZ, baseY, owner) {
+      const t = String(spec.type || 'crate').toLowerCase();
+      const s = clamp(spec.scale, 0.6, 2.2, 1);
+      const col = hex(spec.color, null);
+      const lx = Number(spec.x) || 0;
+      const lz = Number(spec.z) || 0;
+      const ly = Number(spec.y) || 0;
+      const rotY = Math.round((Number(spec.rot) || 0) / 90) * (Math.PI / 2);
+
       const g = new THREE.Group();
-      const std = (color, opts = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.8, flatShading: true, ...opts });
+      g.position.set(lx, ly, lz);
+      g.rotation.y = rotY;
+      g.scale.setScalar(s);
 
-      const add = (geo, mat, x = 0, y = 0, z = 0, shadow = true) => {
-        const m = new THREE.Mesh(geo, mat);
-        m.position.set(x, y, z);
-        if (shadow) { m.castShadow = true; m.receiveShadow = true; }
-        g.add(m);
-        return m;
+      const ctx = {
+        wx: worldOffsetX + lx, wy: baseY + ly, wz: worldOffsetZ + lz,
+        rotY, scale: s, owner
       };
 
-      if (type === 'tree') {
-        add(new THREE.CylinderGeometry(0.18, 0.28, 1.8, 6), std('#6e4b30'), 0, 0.9, 0);
-        const leaf = col || '#2f7d4d';
-        add(new THREE.ConeGeometry(1.3, 2.4, 7), std(leaf), 0, 2.5, 0);
-        add(new THREE.ConeGeometry(0.95, 1.8, 7), std(leaf), 0, 3.6, 0);
-      } else if (type === 'rock') {
-        add(new THREE.DodecahedronGeometry(0.95, 0), std(col || '#7a808c', { roughness: 0.92 }), 0, 0.55, 0);
-      } else if (type === 'house') {
-        add(new THREE.BoxGeometry(3.2, 2.3, 2.8), std(col || '#d8c3a5'), 0, 1.15, 0);
-        const roof = add(new THREE.ConeGeometry(2.65, 1.7, 4), std('#a8463e'), 0, 3.1, 0);
-        roof.rotation.y = Math.PI / 4;
-        add(new THREE.BoxGeometry(0.75, 1.25, 0.1), std('#5e3b24'), 0, 0.62, 1.42, false);
-        add(new THREE.BoxGeometry(0.65, 0.55, 0.1), std('#ffe58a', { emissive: '#ffbb44', emissiveIntensity: 1.2 }), -0.95, 1.35, 1.42, false);
-        add(new THREE.BoxGeometry(0.65, 0.55, 0.1), std('#ffe58a', { emissive: '#ffbb44', emissiveIntensity: 1.2 }), 0.95, 1.35, 1.42, false);
-      } else if (type === 'tower') {
-        add(new THREE.CylinderGeometry(1.25, 1.55, 5.5, 8), std(col || '#7b8294'), 0, 2.75, 0);
-        add(new THREE.ConeGeometry(1.75, 2.4, 8), std('#42589c'), 0, 6.65, 0);
-        add(new THREE.BoxGeometry(0.45, 0.9, 0.1), std('#9de4ff', { emissive: '#44ccff', emissiveIntensity: 1.3 }), 0, 3.9, 1.35, false);
-      } else if (type === 'crystal') {
-        const cCol = col || '#5de6ff';
-        const cMat = new THREE.MeshStandardMaterial({
-          color: cCol, emissive: cCol, emissiveIntensity: 0.75, roughness: 0.15, metalness: 0.2, flatShading: true
+      const mat = (c, e, opts = {}) => new THREE.MeshStandardMaterial({
+        color: c, roughness: 0.78, flatShading: true,
+        ...(e ? { emissive: e, emissiveIntensity: 0.7 } : {}), ...opts
+      });
+      const box = (w, h, d, m, x, y, z, colBox = false, extra = {}) => {
+        const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
+        mesh.position.set(x, y, z);
+        mesh.castShadow = true; mesh.receiveShadow = true;
+        g.add(mesh);
+        if (colBox) addLocalCollider(ctx, x, y, z, w, h, d, extra);
+        return mesh;
+      };
+
+      if (t === 'house') {
+        // 可走進去的小木屋：寬敞門洞 + 室內地毯/桌子/暖燈 + 自動半透明屋頂
+        const wm = mat(col || '#d9c2a3');
+        const W = 5.4, D = 5.0, H = 3.4, T = 0.28;
+        box(W, H, T, wm, 0, H / 2, -D / 2, true);                // 後牆
+        box(T, H, D, wm, -W / 2, H / 2, 0, true);                // 左牆
+        box(T, H, D, wm, W / 2, H / 2, 0, true);                 // 右牆
+        // 前牆（中間開 2.2 寬、3.0 高的門）
+        box(1.6, H, T, wm, -1.9, H / 2, D / 2, true);
+        box(1.6, H, T, wm, 1.9, H / 2, D / 2, true);
+        box(2.2, 0.4, T, wm, 0, H - 0.2, D / 2, true);
+        // 地板地毯 + 室內小桌與燈
+        box(3.4, 0.06, 2.8, mat('#a83c3c'), 0, 0.04, -0.3, false);
+        box(1.3, 0.9, 0.9, mat('#6f4929'), -1.4, 0.45, -1.2, true);
+        const lamp = new THREE.PointLight('#ffca6e', 14, 10);
+        lamp.position.set(0, 2.6, 0); g.add(lamp);
+        // 屋頂（可跳上去站；進屋自動半透明）
+        const roofBaseMat = mat('#b0463e', null, { transparent: true, opacity: 1 });
+        const roofConeMat = mat('#94352f', null, { transparent: true, opacity: 1 });
+        box(W + 0.9, 0.28, D + 0.9, roofBaseMat, 0, H + 0.14, 0, true);
+        const cone = new THREE.Mesh(new THREE.ConeGeometry(4.2, 2.1, 4), roofConeMat);
+        cone.position.set(0, H + 1.32, 0); cone.rotation.y = Math.PI / 4; cone.castShadow = true;
+        g.add(cone);
+        roofZones.push({
+          minX: ctx.wx - (W * s) / 2, maxX: ctx.wx + (W * s) / 2,
+          minZ: ctx.wz - (D * s) / 2, maxZ: ctx.wz + (D * s) / 2,
+          maxY: ctx.wy + H * s,
+          mats: [roofBaseMat, roofConeMat],
+          owner
         });
-        const c1 = add(new THREE.OctahedronGeometry(0.65, 0), cMat, 0, 1.35, 0);
-        c1.scale.set(0.7, 1.65, 0.7);
-        const c2 = add(new THREE.OctahedronGeometry(0.4, 0), cMat, 0.45, 0.65, 0.2);
-        c2.rotation.z = -0.38; c2.scale.set(0.7, 1.4, 0.7);
-        animatedObjs.push({ kind: 'float', obj: c1, baseY: 1.35, phase: Math.random() * 6.28 });
-      } else if (type === 'campfire') {
-        for (let i = 0; i < 3; i++) {
-          const log = add(new THREE.CylinderGeometry(0.11, 0.11, 1.2, 6), std('#5c3a21'), 0, 0.12, 0);
-          log.rotation.z = Math.PI / 2;
-          log.rotation.y = (i * Math.PI) / 3;
-        }
-        const flame = add(
-          new THREE.ConeGeometry(0.42, 1.1, 6),
-          new THREE.MeshBasicMaterial({ color: '#ff8a2b' }),
-          0, 0.65, 0, false
-        );
-        const light = new THREE.PointLight('#ff9a3c', 12, 11);
-        light.position.set(0, 1.3, 0);
-        g.add(light);
-        animatedObjs.push({ kind: 'flame', obj: flame, light, phase: Math.random() * 6.28 });
-      } else if (type === 'ruin') {
-        const rMat = std(col || '#9fa39b');
-        add(new THREE.BoxGeometry(0.65, 3.2, 0.65), rMat, -1.2, 1.6, 0);
-        add(new THREE.BoxGeometry(0.65, 2.7, 0.65), rMat, 1.2, 1.35, 0);
-        const top = add(new THREE.BoxGeometry(3.3, 0.55, 0.75), rMat, 0, 3.15, 0);
-        top.rotation.z = -0.09;
-      } else if (type === 'chest') {
-        add(new THREE.BoxGeometry(1.1, 0.65, 0.75), std('#7c4d25'), 0, 0.32, 0);
-        add(new THREE.BoxGeometry(1.15, 0.3, 0.8), std('#f5c542', { metalness: 0.6, roughness: 0.35 }), 0, 0.72, 0);
-      } else if (type === 'lamp') {
-        add(new THREE.CylinderGeometry(0.08, 0.12, 2.9, 6), std('#2c303a'), 0, 1.45, 0);
-        const bulb = add(
-          new THREE.SphereGeometry(0.28, 10, 10),
-          new THREE.MeshBasicMaterial({ color: col || '#ffe491' }),
-          0, 2.95, 0, false
-        );
-        const l = new THREE.PointLight(col || '#ffd875', 7, 9);
-        l.position.set(0, 2.95, 0);
-        g.add(l);
-      } else if (type === 'water') {
-        const w = add(
-          new THREE.CylinderGeometry(2.6, 2.6, 0.08, 12),
-          new THREE.MeshStandardMaterial({ color: col || '#2fa6d8', transparent: true, opacity: 0.78, roughness: 0.15 }),
-          0, 0.04, 0, false
-        );
-        w.receiveShadow = true;
-      } else if (type === 'pyramid') {
-        const p = add(new THREE.ConeGeometry(3.4, 4.4, 4), std(col || '#d8b46e'), 0, 2.2, 0);
-        p.rotation.y = Math.PI / 4;
-      } else if (type === 'snowman') {
-        add(new THREE.SphereGeometry(0.75, 10, 10), std('#eef6ff'), 0, 0.65, 0);
-        add(new THREE.SphereGeometry(0.5, 10, 10), std('#f7fbff'), 0, 1.6, 0);
-        const nose = add(new THREE.ConeGeometry(0.09, 0.45, 6), std('#ff7a2b'), 0, 1.62, 0.58);
-        nose.rotation.x = Math.PI / 2;
-      } else if (type === 'cactus') {
-        const cMat = std(col || '#418f4b');
-        add(new THREE.CylinderGeometry(0.28, 0.32, 2.3, 7), cMat, 0, 1.15, 0);
-        add(new THREE.CylinderGeometry(0.18, 0.2, 0.9, 6), cMat, 0.48, 1.45, 0).rotation.z = Math.PI / 2;
-        add(new THREE.CylinderGeometry(0.18, 0.18, 0.85, 6), cMat, 0.8, 1.85, 0);
-      } else if (type === 'mushroom') {
-        add(new THREE.CylinderGeometry(0.22, 0.3, 1.4, 7), std('#ebe3d5'), 0, 0.7, 0);
-        const mCol = col || '#b85cff';
-        add(new THREE.SphereGeometry(1.1, 10, 8, 0, Math.PI * 2, 0, Math.PI / 2),
-          std(mCol, { emissive: mCol, emissiveIntensity: 0.45 }), 0, 1.35, 0);
-      } else if (type === 'portal') {
-        const ringCol = col || '#8a5cff';
-        const ring = add(
-          new THREE.TorusGeometry(1.6, 0.2, 8, 24),
-          std(ringCol, { emissive: ringCol, emissiveIntensity: 1.0 }),
-          0, 2.0, 0
-        );
-        const inner = add(
-          new THREE.CircleGeometry(1.42, 20),
-          new THREE.MeshBasicMaterial({ color: ringCol, transparent: true, opacity: 0.38, side: THREE.DoubleSide }),
-          0, 2.0, 0, false
-        );
-        animatedObjs.push({ kind: 'spin', obj: ring, phase: Math.random() * 6.28 });
-        animatedObjs.push({ kind: 'pulse', obj: inner, phase: Math.random() * 6.28 });
-      } else if (type === 'slime') {
-        const sCol = col || '#5cff9d';
-        const sl = add(
-          new THREE.SphereGeometry(0.62, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.62),
-          std(sCol, { transparent: true, opacity: 0.88, emissive: sCol, emissiveIntensity: 0.2 }),
-          0, 0.08, 0
-        );
-        animatedObjs.push({ kind: 'bounce', obj: sl, baseY: 0.08, phase: Math.random() * 6.28 });
-      } else if (type === 'wall') {
-        add(new THREE.BoxGeometry(3.4, 1.6, 0.55), std(col || '#848996'), 0, 0.8, 0);
+      } else if (t === 'tower') {
+        // 可走進去的高塔（裡面有高台跟頂層景觀）
+        const tm = mat(col || '#7a8296');
+        const W = 4.6, D = 4.6, H = 6.2, T = 0.35;
+        box(W, H, T, tm, 0, H / 2, -D / 2, true);
+        box(T, H, D, tm, -W / 2, H / 2, 0, true);
+        box(T, H, D, tm, W / 2, H / 2, 0, true);
+        box(1.2, H, T, tm, -1.7, H / 2, D / 2, true);
+        box(1.2, H, T, tm, 1.7, H / 2, D / 2, true);
+        box(2.2, 1.2, T, tm, 0, H - 0.6, D / 2, true);
+        // 內部台階（一路跳上塔頂！）
+        box(1.6, 0.3, 1.2, mat('#9e8a70'), -1.2, 1.7, -1.0, true);
+        box(1.6, 0.3, 1.2, mat('#9e8a70'), 1.1, 3.4, -1.0, true);
+        box(1.6, 0.3, 1.2, mat('#9e8a70'), -1.1, 5.0, -0.5, true);
+        const topMat = mat('#40559c', null, { transparent: true, opacity: 1 });
+        box(W + 0.6, 0.32, D + 0.6, topMat, 0, H + 0.16, 0, true);
+        const roof = new THREE.Mesh(new THREE.ConeGeometry(3.4, 2.2, 4), topMat);
+        roof.position.set(0, H + 1.42, 0); roof.rotation.y = Math.PI / 4; g.add(roof);
+        const glow = new THREE.PointLight('#7ce0ff', 14, 12); glow.position.set(0, 3.5, 0); g.add(glow);
+        roofZones.push({
+          minX: ctx.wx - (W * s) / 2, maxX: ctx.wx + (W * s) / 2,
+          minZ: ctx.wz - (D * s) / 2, maxZ: ctx.wz + (D * s) / 2,
+          maxY: ctx.wy + H * s,
+          mats: [topMat],
+          owner
+        });
+      } else if (t === 'pyramid') {
+        // 可走進去的沙漠神殿金字塔
+        const pm = mat(col || '#d8b46e');
+        const rm = mat('#c9a259', null, { transparent: true, opacity: 1 });
+        box(6.4, 3.0, 0.4, pm, 0, 1.5, -3.0, true);
+        box(0.4, 3.0, 6.4, pm, -3.0, 1.5, 0, true);
+        box(0.4, 3.0, 6.4, pm, 3.0, 1.5, 0, true);
+        box(2.0, 3.0, 0.4, pm, -2.2, 1.5, 3.0, true);
+        box(2.0, 3.0, 0.4, pm, 2.2, 1.5, 3.0, true);
+        const cap = new THREE.Mesh(new THREE.ConeGeometry(4.9, 4.0, 4), rm);
+        cap.position.set(0, 5.0, 0); cap.rotation.y = Math.PI / 4; g.add(cap);
+        const l = new THREE.PointLight('#ffd666', 12, 10); l.position.set(0, 2.0, 0); g.add(l);
+        roofZones.push({
+          minX: ctx.wx - 3.0 * s, maxX: ctx.wx + 3.0 * s,
+          minZ: ctx.wz - 3.0 * s, maxZ: ctx.wz + 3.0 * s,
+          maxY: ctx.wy + 3.1 * s,
+          mats: [rm],
+          owner
+        });
+      } else if (t === 'ruin') {
+        const rm = mat(col || '#a1a69e');
+        box(0.85, 3.6, 0.85, rm, -1.8, 1.8, 0, true);
+        box(0.85, 3.6, 0.85, rm, 1.8, 1.8, 0, true);
+        box(4.8, 0.6, 1.0, rm, 0, 3.8, 0, true);
+      } else if (t === 'crate') {
+        box(1.5, 1.5, 1.5, mat(col || '#b5834a'), 0, 0.75, 0, true);
+      } else if (t === 'platform') {
+        box(3.4, 0.5, 3.4, mat(col || '#7a9ec2'), 0, 0.25, 0, true);
+      } else if (t === 'wall') {
+        box(4.2, 2.2, 0.6, mat(col || '#858b99'), 0, 1.1, 0, true);
+      } else if (t === 'chest') {
+        box(1.3, 0.75, 0.9, mat('#7c4d25'), 0, 0.375, 0, true);
+        box(1.34, 0.3, 0.94, mat('#f5c542'), 0, 0.88, 0, false);
+      } else if (t === 'mushroom') {
+        // 超高彈跳蘑菇！踩上去直接飛起來
+        const mc = col || '#ff5cf4';
+        const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.42, 1.6, 8), mat('#efe6d5'));
+        stem.position.y = 0.8; g.add(stem);
+        const cap = new THREE.Mesh(new THREE.SphereGeometry(1.55, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), mat(mc, mc));
+        cap.position.y = 1.45; g.add(cap);
+        addLocalCollider(ctx, 0, 1.55, 0, 2.8, 0.6, 2.8, { bounce: true });
+      } else if (t === 'tree') {
+        const tr = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.34, 2.0, 6), mat('#6e4b30'));
+        tr.position.y = 1.0; tr.castShadow = true; g.add(tr);
+        const lc = col || '#2f7d4d';
+        const c1 = new THREE.Mesh(new THREE.ConeGeometry(1.45, 2.6, 7), mat(lc)); c1.position.y = 2.6; c1.castShadow = true; g.add(c1);
+        const c2 = new THREE.Mesh(new THREE.ConeGeometry(1.05, 1.9, 7), mat(lc)); c2.position.y = 3.8; g.add(c2);
+        addLocalCollider(ctx, 0, 1.0, 0, 0.65, 2.0, 0.65);
+      } else if (t === 'rock') {
+        const r = new THREE.Mesh(new THREE.DodecahedronGeometry(1.15, 0), mat(col || '#7a808c'));
+        r.position.y = 0.72; r.castShadow = true; g.add(r);
+        addLocalCollider(ctx, 0, 0.7, 0, 1.9, 1.4, 1.9);
+      } else if (t === 'crystal') {
+        const c = col || '#58e8ff';
+        const m = new THREE.Mesh(new THREE.OctahedronGeometry(0.75, 0), mat(c, c));
+        m.position.y = 1.5; m.scale.set(0.7, 1.7, 0.7); g.add(m);
+        anims.push({ k: 'float', o: m, y: 1.5, p: Math.random() * 6, owner });
+        addLocalCollider(ctx, 0, 1.1, 0, 1.0, 2.0, 1.0);
+      } else if (t === 'campfire') {
+        box(1.2, 0.2, 0.24, mat('#5c3a21'), 0, 0.1, 0, false);
+        box(0.24, 0.2, 1.2, mat('#5c3a21'), 0, 0.1, 0, false);
+        const f = new THREE.Mesh(new THREE.ConeGeometry(0.42, 1.1, 6), new THREE.MeshBasicMaterial({ color: '#ff8a2b' }));
+        f.position.y = 0.65; g.add(f);
+        const l = new THREE.PointLight('#ff9a3c', 12, 12); l.position.y = 1.4; g.add(l);
+        anims.push({ k: 'flame', o: f, l, p: Math.random() * 6, owner });
+      } else if (t === 'portal') {
+        const pc = col || '#9c6bff';
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(1.6, 0.22, 8, 22), mat(pc, pc));
+        ring.position.y = 2.0; g.add(ring);
+        anims.push({ k: 'spin', o: ring, owner });
+      } else if (t === 'snowman') {
+        const s1 = new THREE.Mesh(new THREE.SphereGeometry(0.78, 10, 10), mat('#eef6ff')); s1.position.y = 0.7; g.add(s1);
+        const s2 = new THREE.Mesh(new THREE.SphereGeometry(0.52, 10, 10), mat('#f7fbff')); s2.position.y = 1.65; g.add(s2);
+        addLocalCollider(ctx, 0, 1.0, 0, 1.3, 2.0, 1.3);
+      } else if (t === 'cactus') {
+        const cm = mat(col || '#418f4b');
+        const c1 = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.32, 2.3, 7), cm); c1.position.y = 1.15; g.add(c1);
+        const c2 = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 1.0, 6), cm); c2.position.set(0.5, 1.6, 0); g.add(c2);
+        addLocalCollider(ctx, 0, 1.15, 0, 0.7, 2.3, 0.7);
+      } else if (t === 'slime') {
+        const sc = col || '#5cff9d';
+        const sl = new THREE.Mesh(new THREE.SphereGeometry(0.65, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.6), mat(sc, sc));
+        sl.position.y = 0.08; g.add(sl);
+        anims.push({ k: 'bounce', o: sl, y: 0.08, p: Math.random() * 6, owner });
+      } else if (t === 'water') {
+        const w = new THREE.Mesh(new THREE.CylinderGeometry(2.8, 2.8, 0.08, 14), new THREE.MeshStandardMaterial({ color: col || '#2fa6d8', transparent: true, opacity: 0.78 }));
+        w.position.y = 0.04; g.add(w);
       } else {
-        add(new THREE.DodecahedronGeometry(0.85, 0), std(col || '#8c8f99'), 0, 0.5, 0);
+        box(1.5, 1.5, 1.5, mat(col || '#8d99ae'), 0, 0.75, 0, true);
       }
 
-      g.scale.setScalar(s);
-      g.position.set(clamp(spec.x, -11.5, 11.5, 0), 0, clamp(spec.z, -11.5, 11.5, 0));
-      g.rotation.y = (clamp(spec.rot, 0, 360, Math.random() * 360) * Math.PI) / 180;
+      parentGroup.add(g);
       return g;
     }
 
-    // ============== 區塊建立與 placeholder ==============
-    function createPlaceholder(cx, cz) {
-      const group = new THREE.Group();
-      group.position.set(cx * CHUNK_SIZE, 0, cz * CHUNK_SIZE);
-      const plate = new THREE.Mesh(
-        new THREE.PlaneGeometry(CHUNK_SIZE - 0.3, CHUNK_SIZE - 0.3),
-        new THREE.MeshBasicMaterial({ color: '#4c6dff', transparent: true, opacity: 0.14, side: THREE.DoubleSide })
-      );
-      plate.rotation.x = -Math.PI / 2;
-      plate.position.y = 0.02;
-      const border = new THREE.LineSegments(
-        new THREE.EdgesGeometry(new THREE.BoxGeometry(CHUNK_SIZE - 0.3, 0.15, CHUNK_SIZE - 0.3)),
-        new THREE.LineBasicMaterial({ color: '#7c9cff', transparent: true, opacity: 0.65 })
-      );
-      border.position.y = 0.05;
-      group.add(plate, border);
-      scene.add(group);
-      return group;
+    // ===== 可撿取道具工廠 =====
+    function buildItemMesh(itemType, color) {
+      const g = new THREE.Group();
+      const c = hex(color, '#ffd166');
+      const m = new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: 0.55, flatShading: true });
+      if (itemType === 'sword') {
+        const blade = new THREE.Mesh(new THREE.BoxGeometry(0.18, 1.3, 0.08), m); blade.position.y = 0.65; g.add(blade);
+        const guard = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.14, 0.18), new THREE.MeshStandardMaterial({ color: '#c8a14d' })); guard.position.y = 0.05; g.add(guard);
+        const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.42, 6), new THREE.MeshStandardMaterial({ color: '#5c3a21' })); grip.position.y = -0.2; g.add(grip);
+      } else if (itemType === 'potion') {
+        g.add(new THREE.Mesh(new THREE.SphereGeometry(0.36, 10, 10), m));
+        const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.16, 0.35, 8), new THREE.MeshStandardMaterial({ color: '#d8e2ec' }));
+        neck.position.y = 0.4; g.add(neck);
+      } else if (itemType === 'crown') {
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(0.36, 0.1, 6, 12), m);
+        ring.rotation.x = Math.PI / 2; g.add(ring);
+        for (let i = 0; i < 4; i++) {
+          const sp = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.3, 4), m);
+          const a = (i * Math.PI) / 2;
+          sp.position.set(Math.cos(a) * 0.36, 0.2, Math.sin(a) * 0.36); g.add(sp);
+        }
+      } else {
+        g.add(new THREE.OctahedronGeometry(0.42, 0));
+        g.children[0].material = m;
+      }
+      return g;
     }
 
-    function applyChunkData(cx, cz, data) {
-      const key = chunkKey(cx, cz);
+    function spawnPickup(spec, wx, wy, wz) {
+      const mesh = buildItemMesh(String(spec.itemType || 'gem').toLowerCase(), spec.color);
+      mesh.position.set(wx, wy + 1.0, wz);
+      scene.add(mesh);
+      pickups.push({
+        mesh, y0: wy + 1.0,
+        name: String(spec.name || '神秘道具').slice(0, 12),
+        itemType: String(spec.itemType || 'gem').toLowerCase(),
+        color: hex(spec.color, '#ffd166'),
+        effect: String(spec.effect || 'gem').toLowerCase(),
+        desc: String(spec.desc || '').slice(0, 40)
+      });
+    }
+
+    function useItem(it) {
+      const now = performance.now();
+      if (it.effect === 'speed') {
+        buffs.speedUntil = now + 20000;
+        toast(`⚡ 已喝下「${it.name}」：衝刺加速 20 秒！`);
+      } else if (it.effect === 'jump') {
+        buffs.jumpUntil = now + 20000;
+        toast(`🦘 已使用「${it.name}」：超高跳躍 20 秒！`);
+      } else if (it.effect === 'glow') {
+        buffs.glowUntil = now + 30000;
+        toast(`✨ 已點亮「${it.name}」：全身發光 30 秒！`);
+      } else if (it.effect === 'size') {
+        buffs.big = !buffs.big;
+        player.scale.setScalar(buffs.big ? 1.55 : 1);
+        toast(buffs.big ? `🐘 「${it.name}」：變巨大化！` : `縮小回原本大小！`);
+      } else if (it.itemType === 'sword') {
+        while (handSlot.children.length) handSlot.remove(handSlot.children[0]);
+        const eq = buildItemMesh('sword', it.color);
+        eq.scale.setScalar(0.8); eq.rotation.x = 0.5;
+        handSlot.add(eq);
+        toast(`⚔️ 已裝備「${it.name}」！`);
+      } else {
+        toast(`🎒 「${it.name}」：${it.desc || '閃閃發亮的戰利品！'}`);
+      }
+    }
+
+    function refreshInv() {
+      const box = $('inv');
+      box.innerHTML = '';
+      if (inventory.length === 0) {
+        const s = document.createElement('span');
+        s.style.cssText = 'font-size:12px;color:#9aa6c2';
+        s.textContent = '背包（走近發光道具自動撿起）';
+        box.appendChild(s);
+      } else {
+        inventory.forEach((it) => {
+          const b = document.createElement('button');
+          b.className = 'itemBtn';
+          b.textContent = '✨ ' + it.name;
+          b.onclick = () => useItem(it);
+          box.appendChild(b);
+        });
+      }
+      $('scoreText').textContent = `寶石 ${gems} ｜ 道具 ${inventory.length}`;
+    }
+
+    // ===== 區塊管理 =====
+    function applyChunk(cx, cz, data, instant) {
+      const key = ckey(cx, cz);
       const old = chunks.get(key);
-      if (old?.group) scene.remove(old.group);
-      if (old?.placeholder) scene.remove(old.placeholder);
+      if (old && old.group) scene.remove(old.group);
+      clearOwner(key);
 
+      const wx = cx * CHUNK, wz = cz * CHUNK;
       const group = new THREE.Group();
-      group.position.set(cx * CHUNK_SIZE, -5, cz * CHUNK_SIZE);
-
-      const groundHex = safeHex(data.groundColor, '#4e7a48');
+      group.position.set(wx, 0, wz);
+      const gc = hex(data.groundColor, '#4b7a46');
       const floor = new THREE.Mesh(
-        new THREE.BoxGeometry(CHUNK_SIZE, 0.6, CHUNK_SIZE),
-        new THREE.MeshStandardMaterial({ color: groundHex, roughness: 0.96, flatShading: true })
+        new THREE.BoxGeometry(CHUNK, 0.6, CHUNK),
+        new THREE.MeshStandardMaterial({ color: gc, roughness: 0.96, flatShading: true })
       );
-      floor.position.y = -0.3;
-      floor.receiveShadow = true;
+      floor.position.y = -0.3; floor.receiveShadow = true;
       group.add(floor);
 
-      // 區塊邊緣小石塊裝飾，讓銜接更自然
-      const edgeMat = new THREE.MeshStandardMaterial({ color: '#ffffff', transparent: true, opacity: 0.06 });
-      const edge = new THREE.Mesh(new THREE.PlaneGeometry(CHUNK_SIZE - 0.15, CHUNK_SIZE - 0.15), edgeMat);
-      edge.rotation.x = -Math.PI / 2;
-      edge.position.y = 0.01;
-      group.add(edge);
-
-      const objs = Array.isArray(data.objects) ? data.objects.slice(0, 22) : [];
-      for (const spec of objs) {
-        group.add(buildObject(spec));
+      (Array.isArray(data.objects) ? data.objects.slice(0, 18) : []).forEach((spec) => {
+        spawnWorldObject(spec, group, wx, wz, 0, key);
+      });
+      if (!instant) {
+        group.position.y = -4;
+        setTimeout(() => { group.position.y = 0; }, 350);
       }
-
       scene.add(group);
-      const cleanData = {
-        biome: String(data.biome || '未知地帶').slice(0, 14),
-        desc: String(data.desc || '').slice(0, 90),
-        skyColor: safeHex(data.skyColor, '#263859'),
-        fogColor: safeHex(data.fogColor, safeHex(data.skyColor, '#263859')),
-        groundColor: groundHex,
-        objects: objs
-      };
 
-      chunks.set(key, { cx, cz, data: cleanData, group, placeholder: null, bornAt: performance.now(), state: 'ready' });
-      drawMinimap();
-      if (activeChunkKey === key) updateHudForChunk(key);
+      chunks.set(key, {
+        cx, cz, group, state: 'ready',
+        data: {
+          biome: String(data.biome || '未知地帶').slice(0, 12),
+          desc: String(data.desc || '').slice(0, 80),
+          skyColor: hex(data.skyColor, '#2c4469'),
+          groundColor: gc
+        }
+      });
+      if (curKey === key) updateHud(key);
+      drawMap();
     }
 
-    function updateHudForChunk(key) {
+    function updateHud(key) {
       const ch = chunks.get(key);
       if (!ch) return;
-      $('coordText').textContent = `區塊 (${ch.cx}, ${ch.cz})`;
+      $('coord').textContent = `區塊 (${ch.cx}, ${ch.cz})`;
       if (ch.state === 'ready') {
-        $('biomeText').textContent = ch.data.biome;
-        $('descText').textContent = ch.data.desc || '你可以繼續往任何方向探索，或許願下一個區塊！';
-        targetSkyColor.set(ch.data.skyColor);
-        targetFogColor.set(ch.data.fogColor);
-      } else {
-        $('biomeText').textContent = '正在成形的領域...';
-        $('descText').textContent = 'OpenClaw 正在打造這塊 3D 土地，先四處晃晃吧！';
+        $('biome').textContent = ch.data.biome;
+        $('desc').textContent = ch.data.desc || 'WASD走動・Space跳躍・ Shift衝刺・拖曳轉視角';
+        tSky.set(ch.data.skyColor);
       }
     }
 
-    // ============== 初始區塊 (0,0)：開局馬上能逛 ==============
-    applyChunkData(0, 0, {
-      biome: '晨霧營地',
-      desc: '微光下的冒險起點。往任何方向走入新區塊，或輸入願望生成你想要的世界！',
-      skyColor: '#25395c',
-      fogColor: '#2a3f63',
+    // 初始村莊：門口就有木箱能跳上屋頂、彈力蘑菇、發光寶劍與可走進去的小屋/高塔！
+    applyChunk(0, 0, {
+      biome: '晨霧村莊',
+      desc: '走進小屋或高塔裡面！踩箱子跳屋頂、踩粉紅蘑菇彈飛！',
+      skyColor: '#2c4469',
       groundColor: '#487544',
       objects: [
-        { type: 'campfire', x: 0, z: 0, scale: 1.1 },
-        { type: 'ruin', x: 0, z: -7, scale: 1.2 },
-        { type: 'crystal', x: -5, z: -3, scale: 1.2, color: '#58e8ff' },
-        { type: 'crystal', x: 5.5, z: -2, scale: 0.9, color: '#b87dff' },
-        { type: 'chest', x: 2.2, z: -4.5, scale: 1.0, rot: 25 },
-        { type: 'lamp', x: -3.5, z: 4.5, scale: 1.0 },
-        { type: 'lamp', x: 3.5, z: 4.5, scale: 1.0 },
-        { type: 'tree', x: -9, z: -8, scale: 1.3 },
-        { type: 'tree', x: -10, z: 2, scale: 1.1 },
-        { type: 'tree', x: 9.5, z: -7, scale: 1.4 },
-        { type: 'tree', x: 10, z: 4, scale: 1.2 },
-        { type: 'tree', x: -7, z: 9.5, scale: 1.0 },
-        { type: 'rock', x: 6.5, z: 8, scale: 1.2 },
-        { type: 'slime', x: -3.5, z: -8, scale: 0.9, color: '#59ffa0' }
+        { type: 'house', x: -6, z: -4, rot: 0 },
+        { type: 'crate', x: -1.8, z: -4.2 },          // 跳箱子 → 跳屋頂！
+        { type: 'crate', x: -2.0, z: -2.2, scale: 0.7 },
+        { type: 'tower', x: 8, z: -6, rot: 0 },
+        { type: 'mushroom', x: 2.5, z: -3.5, color: '#ff5cf4' },
+        { type: 'campfire', x: 0, z: 2.5 },
+        { type: 'ruin', x: 0, z: -11 },
+        { type: 'tree', x: -12, z: 5 }, { type: 'tree', x: 12, z: 5 },
+        { type: 'tree', x: -12, z: -11 }, { type: 'tree', x: 12, z: -12 },
+        { type: 'slime', x: -2, z: 6, color: '#5cff9d' }
       ]
-    });
-    chunks.get('0,0').group.position.y = 0; // 開局直接在地平線上
+    }, true);
+    spawnPickup({ name: '晨光寶劍', itemType: 'sword', color: '#5ce1ff', effect: 'sword', desc: '帥氣的發光寶劍！' }, 2.2, 0, 5);
+    spawnPickup({ name: '跳躍果實', itemType: 'potion', color: '#ff66e0', effect: 'jump', desc: '超高跳躍 20 秒！' }, -2.5, 0, 4);
+    spawnPickup({ name: '藍寶石', itemType: 'gem', color: '#58e8ff', effect: 'gem' }, -6, 0, -4); // 放在小屋裡面！
 
-    // ============== AI 生成區塊佇列 ==============
-    function parseJsonSafe(raw) {
-      const cleaned = raw.replace(/```json\s*/gi, '').replace(/```/g, '').trim();
-      const s = cleaned.indexOf('{');
-      const e = cleaned.lastIndexOf('}');
-      if (s === -1 || e === -1) throw new Error('AI 沒有回傳 JSON');
-      return JSON.parse(cleaned.slice(s, e + 1));
-    }
-
-    function requestChunk(cx, cz, wish = '', force = false) {
-      const key = chunkKey(cx, cz);
-      const existing = chunks.get(key);
-      if (existing && !force) return;
-
-      const ph = existing?.placeholder || createPlaceholder(cx, cz);
-      chunks.set(key, {
-        cx, cz, data: existing?.data || null, group: existing?.group || null,
-        placeholder: ph, bornAt: 0, state: 'loading'
+    // ===== AI API（共用的小幫手） =====
+    async function askOpenClaw(prompt, tag) {
+      const res = await fetch('/api/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sessionId: `${tag}-${Date.now()}`, message: prompt })
       });
-      drawMinimap();
-
-      // 避免重複排隊
-      if (!genQueue.some((q) => q.key === key)) {
-        genQueue.push({ key, cx, cz, wish });
-      }
-      processQueue();
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || ('HTTP ' + res.status));
+      const raw = String(data.reply || '').replace(/```json/gi, '').replace(/```/g, '');
+      const s = raw.indexOf('{'), e = raw.lastIndexOf('}');
+      if (s === -1 || e === -1) throw new Error('AI 未回傳合法 JSON');
+      return JSON.parse(raw.slice(s, e + 1));
     }
 
-    async function processQueue() {
-      if (isGenerating || genQueue.length === 0) return;
-      isGenerating = true;
-      const job = genQueue.shift();
-      const { cx, cz, wish, key } = job;
+    // 1. 生成新區塊（大片世界一直接下去）
+    function reqChunk(cx, cz, wish, force) {
+      const key = ckey(cx, cz);
+      if (chunks.has(key) && !force) return;
+      const ph = new THREE.Mesh(
+        new THREE.PlaneGeometry(CHUNK - 0.3, CHUNK - 0.3),
+        new THREE.MeshBasicMaterial({ color: '#4f70ff', transparent: true, opacity: 0.16, side: THREE.DoubleSide })
+      );
+      ph.rotation.x = -Math.PI / 2; ph.position.set(cx * CHUNK, 0.02, cz * CHUNK);
+      const old = chunks.get(key); if (old && old.group) scene.remove(old.group);
+      scene.add(ph);
+      chunks.set(key, { cx, cz, group: ph, state: 'loading', data: { groundColor: '#5167a8', biome: '生成中', desc: '', skyColor: '#2c4469' } });
+      if (!queue.some((q) => q.key === key)) queue.push({ key, cx, cz, wish: wish || '' });
+      drawMap(); runQueue();
+    }
 
-      showToast(`⏳ 正在請 OpenClaw 生成區塊 (${cx}, ${cz})...`, false, 0);
-
-      // 整理鄰居區塊資訊，讓世界能自然銜接
-      const neighbors = [];
-      for (const [dx, dz, label] of [[1,0,'東'],[-1,0,'西'],[0,1,'南'],[0,-1,'北']]) {
-        const n = chunks.get(chunkKey(cx + dx, cz + dz));
-        if (n?.state === 'ready') neighbors.push(`${label}邊是「${n.data.biome}」`);
-      }
-
+    async function runQueue() {
+      if (busy || queue.length === 0) return;
+      busy = true;
+      const { key, cx, cz, wish } = queue.shift();
+      toast(`⏳ 正在生成區塊 (${cx}, ${cz})...`, 0);
       const prompt = [
-        '你是無限 3D 遊戲世界的場景設計師。請根據座標與鄰居地貌，設計一個有特色的新區塊。',
-        '你只能輸出「一個合法 JSON 物件」，不要加任何解釋或 Markdown 符號。',
-        '允許的物件 type：tree, rock, house, tower, crystal, campfire, ruin, chest, lamp, water, pyramid, snowman, cactus, mushroom, portal, slime, wall',
-        'JSON 格式：',
-        '{',
-        '  "biome": "中文地名(2~6字)",',
-        '  "desc": "一句繁體中文氛圍描述(15~40字)",',
-        '  "skyColor": "#6碼色票",',
-        '  "fogColor": "#6碼色票",',
-        '  "groundColor": "#6碼色票",',
-        '  "objects": [',
-        '    {"type":"tree","x":-11到11,"z":-11到11,"scale":0.7到2.0,"color":"#6碼色票"}',
-        '  ]',
-        '}',
-        `請放 10 到 16 個物件，座標盡量分散不要全部疊在 (0,0)。`,
-        `目標座標：(${cx}, ${cz})。${neighbors.length ? '相鄰地塊：' + neighbors.join('、') + '。' : ''}`,
-        wish ? `玩家許願的主題：「${wish}」（請優先照這個主題設計！）` : '請自然延伸或創造令人驚喜的新地形。'
+        '你是開放世界3D關卡設計師，只輸出一個合法JSON物件，勿加Markdown。',
+        'type 可選：house(可進入小屋),tower(可進入高塔),pyramid(可進入金字塔),ruin(拱門),crate(木箱),platform(浮空平台),wall,chest,mushroom(彈力蘑菇),tree,rock,crystal,campfire,portal,snowman,cactus,slime,water',
+        '格式：{"biome":"地名","desc":"簡短中文描述","skyColor":"#6碼","groundColor":"#6碼","objects":[{"type":"house","x":-11到11,"z":-11到11,"scale":1,"rot":0,"color":"#6碼"}]}',
+        `放 9~13 個分散物件（可以多放可進入建築、箱子和彈力蘑菇）。座標(${cx},${cz})。`,
+        wish ? `玩家指定主題：${wish}` : '請設計有趣的新地形！'
       ].join('\n');
-
       try {
-        const res = await fetch('/api/chat', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            sessionId: `world-${cx}_${cz}-${Date.now()}`,
-            message: prompt
-          })
-        });
-        const payload = await res.json();
-        if (!res.ok) throw new Error(payload.error || `HTTP ${res.status}`);
-        const blueprint = parseJsonSafe(payload.reply || '');
-        applyChunkData(cx, cz, blueprint);
-        showToast(`✨ 新世界「${blueprint.biome || '未知地帶'}」已生成！`, false, 3000);
+        const bp = await askOpenClaw(prompt, `chunk-${cx}-${cz}`);
+        applyChunk(cx, cz, bp, false);
+        toast(`✨ 「${bp.biome || '新世界'}」已接上！`);
       } catch (err) {
-        const ch = chunks.get(key);
-        if (ch && ch.state === 'loading') {
-          ch.state = 'failed';
-          drawMinimap();
-        }
-        showToast(`生成 (${cx}, ${cz}) 失敗：${err.message}（可按「重繪腳下」重試）`, true, 6000);
-      } finally {
-        isGenerating = false;
-        processQueue();
-      }
+        const ch = chunks.get(key); if (ch) ch.state = 'failed';
+        drawMap(); toast(`區塊生成失敗：${err.message}`, 5000);
+      } finally { busy = false; runQueue(); }
     }
 
-    // ============== 小地圖 ==============
-    const mmCtx = $('minimap').getContext('2d');
-    function drawMinimap() {
-      const ctx = mmCtx;
-      ctx.clearRect(0, 0, 120, 120);
-      const cell = 18;
-      const pcx = Math.round(player.position.x / CHUNK_SIZE);
-      const pcz = Math.round(player.position.z / CHUNK_SIZE);
+    // 2. 在面前即時生成任何東西 / 建築
+    const spawnedGroup = new THREE.Group();
+    scene.add(spawnedGroup);
+    let spawnCount = 0;
 
-      for (const ch of chunks.values()) {
-        const sx = 60 + (ch.cx - pcx) * cell - cell / 2;
-        const sy = 60 + (ch.cz - pcz) * cell - cell / 2;
-        if (sx < -cell || sx > 120 || sy < -cell || sy > 120) continue;
-        ctx.fillStyle = ch.state === 'ready'
-          ? ch.data.groundColor
-          : ch.state === 'loading' ? '#5167a8' : '#7a3333';
-        ctx.fillRect(sx + 1, sy + 1, cell - 2, cell - 2);
-        if (ch.cx === 0 && ch.cz === 0) {
-          ctx.strokeStyle = '#ffd666';
-          ctx.strokeRect(sx + 1, sy + 1, cell - 2, cell - 2);
-        }
-      }
-      // 玩家紅點
+    $('spawnObjBtn').onclick = async () => {
+      const wish = $('wish').value.trim();
+      if (!wish) { toast('先在輸入框打想生成的東西（例：紅色小屋、三個木箱）'); return; }
+      $('wish').value = '';
+      $('spawnObjBtn').disabled = true;
+      toast(`⏳ 正在生成「${wish}」...`, 0);
+      const fx = -Math.sin(yaw), fz = -Math.cos(yaw);
+      const tx = player.position.x + fx * 5.2;
+      const tz = player.position.z + fz * 5.2;
+      const ty = Math.max(0, player.position.y);
+      try {
+        const prompt = [
+          '請把玩家想生成的3D物件轉成一個合法 JSON 物件（勿加Markdown）：',
+          'type 可選：house(可進小屋),tower(可進高塔),pyramid(可進金字塔),ruin,crate,platform,wall,chest,mushroom(彈力蘑菇),tree,rock,crystal,campfire,portal,snowman,cactus,slime,water',
+          '格式：{"label":"名稱","type":"...","scale":0.8到2.0,"color":"#6碼","rot":0}',
+          `玩家想生成：「${wish}」`
+        ].join('\n');
+        const spec = await askOpenClaw(prompt, 'obj');
+        spawnWorldObject({ ...spec, x: tx, y: ty, z: tz }, spawnedGroup, 0, 0, 0, 'spawn-' + (++spawnCount));
+        toast(`✅ 已生成「${spec.label || wish}」在你面前！`);
+      } catch (err) {
+        toast(`生成失敗：${err.message}`, 5000);
+      } finally { $('spawnObjBtn').disabled = false; }
+    };
+
+    // 3. 在面前即時生成發光道具（可撿起放背包使用！）
+    $('spawnItemBtn').onclick = async () => {
+      const wish = $('wish').value.trim();
+      if (!wish) { toast('先打想生成的道具（例：冰霜寶劍、加速藥水、巨大皇冠）'); return; }
+      $('wish').value = '';
+      $('spawnItemBtn').disabled = true;
+      toast(`⏳ 正在打造道具「${wish}」...`, 0);
+      const fx = -Math.sin(yaw), fz = -Math.cos(yaw);
+      const tx = player.position.x + fx * 3.0;
+      const tz = player.position.z + fz * 3.0;
+      try {
+        const prompt = [
+          '請把玩家想要的道具轉成一個合法 JSON 物件（勿加Markdown）：',
+          'itemType 可選：sword, potion, crown, gem',
+          'effect 可選：speed(加速), jump(超高跳), glow(發光), size(變大變小), sword(裝備武器), gem(寶石加分)',
+          '格式：{"name":"中文道具名(2~6字)","itemType":"...","effect":"...","color":"#6碼","desc":"一句有趣介紹"}',
+          `玩家想要：「${wish}」`
+        ].join('\n');
+        const item = await askOpenClaw(prompt, 'item');
+        spawnPickup(item, tx, Math.max(0, player.position.y), tz);
+        toast(`🎁 道具「${item.name || wish}」已掉落，走過去撿起來吧！`);
+      } catch (err) {
+        toast(`道具生成失敗：${err.message}`, 5000);
+      } finally { $('spawnItemBtn').disabled = false; }
+    };
+
+    $('genChunkBtn').onclick = () => {
+      const fx = -Math.sin(yaw), fz = -Math.cos(yaw);
+      const cx = Math.round(player.position.x / CHUNK), cz = Math.round(player.position.z / CHUNK);
+      const [nx, nz] = Math.abs(fx) >= Math.abs(fz) ? [cx + Math.sign(fx || 1), cz] : [cx, cz + Math.sign(fz || 1)];
+      const wish = $('wish').value.trim(); $('wish').value = '';
+      reqChunk(nx, nz, wish, true);
+    };
+    $('wish').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('spawnObjBtn').click(); });
+
+    // ===== 小地圖 =====
+    function drawMap() {
+      const ctx = $('mm').getContext('2d');
+      ctx.clearRect(0, 0, 108, 108);
+      const px = Math.round(player.position.x / CHUNK), pz = Math.round(player.position.z / CHUNK);
+      chunks.forEach((ch) => {
+        const x = 54 + (ch.cx - px) * 16 - 7, y = 54 + (ch.cz - pz) * 16 - 7;
+        ctx.fillStyle = ch.state === 'ready' ? ch.data.groundColor : ch.state === 'loading' ? '#5167a8' : '#803030';
+        ctx.fillRect(x, y, 14, 14);
+      });
       ctx.fillStyle = '#ff5c6a';
-      ctx.beginPath();
-      ctx.arc(60, 60, 3.6, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.beginPath(); ctx.arc(54, 54, 3.2, 0, Math.PI * 2); ctx.fill();
     }
 
-    // ============== 按鈕事件 ==============
-    function getAheadCoord() {
-      const fx = -Math.sin(camYaw);
-      const fz = -Math.cos(camYaw);
-      const curX = Math.round(player.position.x / CHUNK_SIZE);
-      const curZ = Math.round(player.position.z / CHUNK_SIZE);
-      if (Math.abs(fx) >= Math.abs(fz)) return [curX + Math.sign(fx || 1), curZ];
-      return [curX, curZ + Math.sign(fz || 1)];
+    // ===== 主迴圈（含真實跳躍、踩物體、進屋透視、撿道具） =====
+    let last = performance.now();
+    function hitXZ(x, z, feetY, b) {
+      const topY = feetY + P_HEIGHT * (buffs.big ? 1.55 : 1);
+      if (feetY >= b.maxY - 0.16 || topY <= b.minY + 0.05) return false;
+      const r = P_RADIUS * (buffs.big ? 1.3 : 1);
+      return x + r > b.minX && x - r < b.maxX && z + r > b.minZ && z - r < b.maxZ;
     }
 
-    $('genAheadBtn').onclick = () => {
-      const [nx, nz] = getAheadCoord();
-      const wish = $('wishInput').value.trim();
-      $('wishInput').value = '';
-      requestChunk(nx, nz, wish, true);
-    };
-    $('wishInput').addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') $('genAheadBtn').click();
-    });
-    $('retryBtn').onclick = () => {
-      const curX = Math.round(player.position.x / CHUNK_SIZE);
-      const curZ = Math.round(player.position.z / CHUNK_SIZE);
-      const wish = $('wishInput').value.trim();
-      $('wishInput').value = '';
-      requestChunk(curX, curZ, wish, true);
-    };
+    function loop(now) {
+      requestAnimationFrame(loop);
+      const dt = Math.min(0.05, (now - last) / 1000); last = now;
 
-    // ============== 主迴圈 ==============
-    let lastTime = performance.now();
-    let walkPhase = 0;
+      // Buff 狀態文字
+      const bArr = [];
+      if (now < buffs.speedUntil) bArr.push(`⚡加速 ${Math.ceil((buffs.speedUntil - now) / 1000)}s`);
+      if (now < buffs.jumpUntil) bArr.push(`🦘高跳 ${Math.ceil((buffs.jumpUntil - now) / 1000)}s`);
+      if (now < buffs.glowUntil) bArr.push(`✨發光 ${Math.ceil((buffs.glowUntil - now) / 1000)}s`);
+      $('buffs').textContent = bArr.join(' ｜ ');
+      playerLight.intensity = now < buffs.glowUntil ? 16 : 0;
 
-    function animate(now) {
-      requestAnimationFrame(animate);
-      const dt = Math.min(0.05, (now - lastTime) / 1000);
-      lastTime = now;
+      // 水平移動 + X/Z 軸分開碰撞（碰到牆會順滑貼邊，不會卡死）
+      let mf = 0, mr = 0;
+      if (keys.KeyW || keys.ArrowUp) mf++;
+      if (keys.KeyS || keys.ArrowDown) mf--;
+      if (keys.KeyD || keys.ArrowRight) mr++;
+      if (keys.KeyA || keys.ArrowLeft) mr--;
 
-      // 移動（以鏡頭朝向為基準）
-      let moveF = 0, moveR = 0;
-      if (keys['KeyW'] || keys['ArrowUp']) moveF += 1;
-      if (keys['KeyS'] || keys['ArrowDown']) moveF -= 1;
-      if (keys['KeyD'] || keys['ArrowRight']) moveR += 1;
-      if (keys['KeyA'] || keys['ArrowLeft']) moveR -= 1;
-
-      const moving = moveF !== 0 || moveR !== 0;
-      if (moving) {
-        const len = Math.hypot(moveF, moveR);
-        moveF /= len; moveR /= len;
-        const speed = keys['ShiftLeft'] ? 14 : 8.5;
-        const fwdX = -Math.sin(camYaw), fwdZ = -Math.cos(camYaw);
-        const rightX = Math.cos(camYaw), rightZ = -Math.sin(camYaw);
-        const vx = fwdX * moveF + rightX * moveR;
-        const vz = fwdZ * moveF + rightZ * moveR;
-        player.position.x += vx * speed * dt;
-        player.position.z += vz * speed * dt;
+      const speedBoost = now < buffs.speedUntil ? 1.65 : 1;
+      const speed = (keys.ShiftLeft || keys.ShiftRight ? 13.5 : 8.5) * speedBoost;
+      if (mf || mr) {
+        const len = Math.hypot(mf, mr); mf /= len; mr /= len;
+        const vx = (-Math.sin(yaw) * mf + Math.cos(yaw) * mr) * speed;
+        const vz = (-Math.cos(yaw) * mf - Math.sin(yaw) * mr) * speed;
+        const nx = player.position.x + vx * dt;
+        if (!colliders.some((b) => hitXZ(nx, player.position.z, player.position.y, b))) player.position.x = nx;
+        const nz = player.position.z + vz * dt;
+        if (!colliders.some((b) => hitXZ(player.position.x, nz, player.position.y, b))) player.position.z = nz;
         player.rotation.y = Math.atan2(vx, vz);
-        walkPhase += dt * (keys['ShiftLeft'] ? 15 : 10);
-        player.position.y = Math.abs(Math.sin(walkPhase)) * 0.22;
-      } else {
-        player.position.y *= 0.85;
+        walkPhase += dt * 11;
       }
 
-      // 檢查腳下區塊與前方即將跨入的區塊
-      const cx = Math.round(player.position.x / CHUNK_SIZE);
-      const cz = Math.round(player.position.z / CHUNK_SIZE);
-      const curKey = chunkKey(cx, cz);
-
-      if (!chunks.has(curKey)) {
-        requestChunk(cx, cz, $('wishInput').value.trim());
-      }
-      // 走到邊緣 70% 時預先生成前方相鄰區塊
-      const localX = player.position.x - cx * CHUNK_SIZE;
-      const localZ = player.position.z - cz * CHUNK_SIZE;
-      if (localX > HALF_CHUNK * 0.72) requestChunk(cx + 1, cz);
-      if (localX < -HALF_CHUNK * 0.72) requestChunk(cx - 1, cz);
-      if (localZ > HALF_CHUNK * 0.72) requestChunk(cx, cz + 1);
-      if (localZ < -HALF_CHUNK * 0.72) requestChunk(cx, cz - 1);
-
-      if (curKey !== activeChunkKey) {
-        activeChunkKey = curKey;
-        updateHudForChunk(curKey);
-        drawMinimap();
+      // 跳躍 + 重力 + 站在物件頂部
+      if (grounded) coyote = 0.12; else coyote -= dt;
+      if (keys.Space && coyote > 0) {
+        velY = BASE_JUMP * (now < buffs.jumpUntil ? 1.48 : 1);
+        grounded = false; coyote = 0;
       }
 
-      // 區塊升起進場動畫
-      for (const ch of chunks.values()) {
-        if (ch.group && ch.group.position.y < -0.005) {
-          ch.group.position.y += (0 - ch.group.position.y) * Math.min(1, dt * 6.5);
-          if (Math.abs(ch.group.position.y) < 0.01) ch.group.position.y = 0;
+      const prevY = player.position.y;
+      velY -= GRAVITY * dt;
+      let nextY = prevY + velY * dt;
+      const r = P_RADIUS * (buffs.big ? 1.3 : 1);
+
+      let landed = false, hitBounce = false;
+      if (velY <= 0) {
+        let bestY = 0;
+        for (const b of colliders) {
+          if (player.position.x + r > b.minX && player.position.x - r < b.maxX &&
+              player.position.z + r > b.minZ && player.position.z - r < b.maxZ) {
+            if (prevY >= b.maxY - 0.35 && nextY <= b.maxY && b.maxY > bestY) {
+              bestY = b.maxY; hitBounce = b.bounce;
+            }
+          }
+        }
+        if (nextY <= bestY) {
+          nextY = bestY;
+          if (hitBounce) {
+            velY = 18.5; grounded = false; toast('🍄 超高彈跳！', 1400);
+          } else {
+            velY = 0; grounded = true; landed = true;
+          }
         }
       }
+      if (!landed && !hitBounce) grounded = false;
+      player.position.y = nextY;
 
-      // 天空與霧氣平順漸變
-      scene.background.lerp(targetSkyColor, dt * 1.8);
-      scene.fog.color.lerp(targetFogColor, dt * 1.8);
+      // 進屋自動讓屋頂變半透明
+      for (const rz of roofZones) {
+        const inside = player.position.x > rz.minX && player.position.x < rz.maxX &&
+                       player.position.z > rz.minZ && player.position.z < rz.maxZ &&
+                       player.position.y < rz.maxY - 0.2;
+        const targetOp = inside ? 0.14 : 1.0;
+        for (const m of rz.mats) m.opacity += (targetOp - m.opacity) * Math.min(1, dt * 10);
+      }
 
-      // 物件小動畫
+      // 撿取道具
       const t = now * 0.001;
-      for (const a of animatedObjs) {
-        if (a.kind === 'float') {
-          a.obj.position.y = a.baseY + Math.sin(t * 2 + a.phase) * 0.16;
-          a.obj.rotation.y += dt * 0.8;
-        } else if (a.kind === 'flame') {
-          const s = 0.88 + Math.sin(t * 14 + a.phase) * 0.15;
-          a.obj.scale.set(1, s, 1);
-          a.light.intensity = 10 + Math.sin(t * 11 + a.phase) * 3;
-        } else if (a.kind === 'spin') {
-          a.obj.rotation.z += dt * 0.7;
-        } else if (a.kind === 'pulse') {
-          a.obj.material.opacity = 0.25 + Math.sin(t * 3 + a.phase) * 0.15;
-        } else if (a.kind === 'bounce') {
-          a.obj.position.y = a.baseY + Math.abs(Math.sin(t * 3.2 + a.phase)) * 0.45;
+      for (let i = pickups.length - 1; i >= 0; i--) {
+        const pk = pickups[i];
+        pk.mesh.position.y = pk.y0 + Math.sin(t * 2.8 + i) * 0.22;
+        pk.mesh.rotation.y += dt * 1.8;
+        const d = Math.hypot(player.position.x - pk.mesh.position.x, player.position.z - pk.mesh.position.z);
+        if (d < 1.8 && Math.abs(player.position.y + 0.8 - pk.mesh.position.y) < 2.2) {
+          scene.remove(pk.mesh);
+          pickups.splice(i, 1);
+          if (pk.effect === 'gem') {
+            gems += 1;
+            toast(`💎 獲得寶石「${pk.name}」！`);
+          } else {
+            inventory.push(pk);
+            toast(`🎒 撿到「${pk.name}」！點左下角背包使用`);
+          }
+          refreshInv();
         }
       }
+
+      // 自動生成新區塊
+      const cx = Math.round(player.position.x / CHUNK), cz = Math.round(player.position.z / CHUNK);
+      const k = ckey(cx, cz);
+      if (!chunks.has(k)) reqChunk(cx, cz, '', false);
+      const lx2 = player.position.x - cx * CHUNK, lz2 = player.position.z - cz * CHUNK;
+      if (lx2 > HALF * 0.75) reqChunk(cx + 1, cz, '', false);
+      if (lx2 < -HALF * 0.75) reqChunk(cx - 1, cz, '', false);
+      if (lz2 > HALF * 0.75) reqChunk(cx, cz + 1, '', false);
+      if (lz2 < -HALF * 0.75) reqChunk(cx, cz - 1, '', false);
+      if (k !== curKey) { curKey = k; updateHud(k); drawMap(); }
+
+      // 動畫
+      for (const a of anims) {
+        if (a.k === 'float') { a.o.position.y = a.y + Math.sin(t * 2 + a.p) * 0.16; a.o.rotation.y += dt; }
+        else if (a.k === 'flame') { a.o.scale.y = 0.88 + Math.sin(t * 14 + a.p) * 0.16; a.l.intensity = 10 + Math.sin(t * 10 + a.p) * 3; }
+        else if (a.k === 'spin') { a.o.rotation.z += dt * 0.8; }
+        else if (a.k === 'bounce') { a.o.position.y = a.y + Math.abs(Math.sin(t * 3 + a.p)) * 0.4; }
+      }
+
+      scene.background.lerp(tSky, dt * 2);
+      scene.fog.color.lerp(tSky, dt * 2);
 
       // 相機平滑跟隨
-      const camX = player.position.x + Math.sin(camYaw) * Math.cos(camPitch) * camDist;
-      const camY = player.position.y + 1.8 + Math.sin(camPitch) * camDist;
-      const camZ = player.position.z + Math.cos(camYaw) * Math.cos(camPitch) * camDist;
-      camera.position.lerp(new THREE.Vector3(camX, camY, camZ), Math.min(1, dt * 8));
+      camera.position.lerp(new THREE.Vector3(
+        player.position.x + Math.sin(yaw) * Math.cos(pitch) * dist,
+        player.position.y + 1.8 + Math.sin(pitch) * dist,
+        player.position.z + Math.cos(yaw) * Math.cos(pitch) * dist
+      ), Math.min(1, dt * 10));
       camera.lookAt(player.position.x, player.position.y + 1.4, player.position.z);
 
-      // 太陽陰影跟著玩家移動
-      sunLight.position.set(player.position.x + 22, 36, player.position.z + 18);
-      sunLight.target.position.copy(player.position);
-      sunLight.target.updateMatrixWorld();
-
+      sun.position.set(player.position.x + 24, 42, player.position.z + 20);
+      sun.target.position.copy(player.position);
       renderer.render(scene, camera);
     }
 
-    drawMinimap();
-    requestAnimationFrame(animate);
+    refreshInv();
+    drawMap();
+    requestAnimationFrame(loop);
   </script>
 </body>
 </html>
